@@ -148,9 +148,6 @@ static void test_brightness(void) {
     CHECK(o > 1.93);
     CHECK(fabs(v16_brilho_barra(0.25)) < 1e-6 && fabs(v16_brilho_barra(2.0) - 1.0f) < 1e-6);   // a faixa inteira da barra
     CHECK(fabs(v16_brilho_valor(0.5f) - 1.125) < 1e-9);
-    // valor fora da faixa (config.pc editado à mão): a ida sem limite volta ao mesmo valor; a barra 16:9 limita o desenho
-    CHECK(fabs(v16_brilho_valor(v16_brilho_barra(0.1)) - 0.1) < 1e-6);
-    CHECK(fabs(v16_brilho_valor(v16_brilho_barra(2.5)) - 2.5) < 1e-6);
 }
 
 int main(void) {

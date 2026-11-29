@@ -4196,10 +4196,12 @@ static void install_tags(void) {
     for (size_t i = 0; i < sizeof walks / sizeof *walks; i++) wk &= patch_call(walks[i], 0x4052b0, (void *)bbfix_walk);
     logf_("fps: corte do cenario alargado (x%.2f, y%.2f) %s", WALK_FX, WALK_FY, wk ? "ligado" : "com falha");
 }
-// Brilho do menu Vídeo: a barra volta para o valor como barra * 1.75 + 0.25 (0x41aed8), mas a ida (0x418cf9) é
-// valor * 0.5, e a volta roda toda vez que a tela de Vídeo abre: o Brilho anda 12,5% em direção a 2,0 a cada visita
+// Brilho do menu Vídeo: a barra volta para o valor como barra * 1.75 + 0.25 (0x41aed8, fim da rotina da barra
+// 0x41ac60, que antes limita a barra a 0..1), mas a ida (0x418cf9) é valor * 0.5, e a volta roda toda vez que a tela
+// de Vídeo abre: o Brilho anda 12,5% em direção a 2,0 a cada visita
 // (no PC do Night, de 1,49 a 1,94 em dez dias, sem mexer na barra). O "fmul 0.5" da ida vira uma chamada que faz a
-// inversa da volta, (valor - 0.25) / 1.75; a volta, a barra e a faixa do Brilho ficam como no jogo (vid16.h).
+// inversa da volta, (valor - 0.25) / 1.75; a volta, a barra e a faixa do Brilho ficam como no jogo. A mesma conta em C
+// (v16_brilho_barra, vid16.h) é a que os testes conferem; mudou uma, mude a outra.
 void bbfix_brilho_ida(void);
 const double bbfix_brilho_base = V16_BRILHO_BASE, bbfix_brilho_passo = 1.0 / V16_BRILHO_ESCALA;
 __asm__(".text\n.globl _bbfix_brilho_ida\n_bbfix_brilho_ida:\n\tfsubl _bbfix_brilho_base\n\tfmull _bbfix_brilho_passo\n\tret\n");
