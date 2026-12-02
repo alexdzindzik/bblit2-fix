@@ -1,5 +1,5 @@
-// B6: carregador das texturas do cenário (hd\cena\<assinatura>.bmp, 4x). Só a parte pura: o nome do arquivo como
-// assinatura, o índice das assinaturas que têm BMP, a conferência de 4x e a tabela por nome de textura do GL com a
+// B6: carregador das texturas do cenário (hd\cena\<assinatura>.bmp, 4x ou 8x). Só a parte pura: o nome do arquivo como
+// assinatura, o índice das assinaturas que têm BMP, a conferência de 4x/8x e a tabela por nome de textura do GL com a
 // cópia 1x da original (para o Ctrl+F12 voltar às originais).
 #ifndef CENA_H
 #define CENA_H
@@ -14,8 +14,8 @@ void cena_idx_sort(CENA_IDX *x);                                    // ordena e 
 int cena_idx_has(const CENA_IDX *x, unsigned long long sig);        // busca binária (depois do sort)
 void cena_idx_free(CENA_IDX *x);
 
-// o BMP serve: exatamente 4x a largura e 4x a altura da original
-int cena_size_ok(int w, int h, int W, int H);
+// o BMP serve se for exatamente 4x ou 8x a original nos dois lados: devolve 4 ou 8; 0 se não serve
+int cena_escala(int w, int h, int W, int H);
 
 // textura do GL trocada (ou que trocaria com as novas ligadas): nome, assinatura, tamanho 1x, formato e a original
 typedef struct { unsigned name; unsigned long long sig; int w, h, ifmt; uint32_t *orig; } CENA_TEX;
