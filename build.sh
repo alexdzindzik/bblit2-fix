@@ -8,7 +8,7 @@ gcc -std=c11 -O2 -Wall -Wextra -Wredundant-decls -o build/test_hud_math tests/te
 build/test_hud_math
 gcc -std=c11 -O2 -Wall -Wextra -Wredundant-decls -o build/test_pad_cursor tests/test_pad_cursor.c src/pad_cursor.c
 build/test_pad_cursor
-gcc -std=c11 -O2 -Wall -Wextra -Wredundant-decls -o build/test_pad_icons tests/test_pad_icons.c src/pad_icons.c
+gcc -std=c11 -O2 -Wall -Wextra -Wredundant-decls -o build/test_pad_icons tests/test_pad_icons.c src/pad_icons.c -lm
 build/test_pad_icons
 gcc -std=c11 -O2 -Wall -Wextra -Wredundant-decls -o build/test_glyph_adv tests/test_glyph_adv.c src/glyph_adv.c
 build/test_glyph_adv
