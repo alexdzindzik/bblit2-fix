@@ -40,6 +40,7 @@
 #include "diag.h"
 #include "nodepool.h"
 #include "addrmap.h"
+#include "lang.h"
 #include "addr_int.h"
 
 #define FIX_VERSION "0.16"
@@ -7289,28 +7290,38 @@ static DWORD WINAPI heartbeat(LPVOID p) {
 typedef LONG (WINAPI *PFN_RQV)(HKEY, LPCSTR, LPDWORD, LPDWORD, LPBYTE, LPDWORD);
 static PFN_RQV r_RegQueryValueExA;
 static int g_lang = -1;
-static int detect_language(void) {
+#define LANG_MAX 16
+// números das pastas de falas (…\SPEECH\NN) em pat; devolve quantas
+static int speech_dirs(const char *pat, int *out) {
+    WIN32_FIND_DATAA fd; HANDLE h = FindFirstFileA(pat, &fd);
+    if (h == INVALID_HANDLE_VALUE) return 0;
+    int n = 0;
+    do {
+        if ((fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) && fd.cFileName[0] >= '0' && fd.cFileName[0] <= '9' && n < LANG_MAX)
+            out[n++] = atoi(fd.cFileName);
+    } while (FindNextFileA(h, &fd));
+    FindClose(h);
+    return n;
+}
+// reg = idioma do registro (-1 = sem). O disco internacional tem as falas de 6 idiomas: fica o do registro (o escolhido
+// na instalação); o PT-BR só tem SPEECH\05, e um registro em outro idioma deixava o jogo em inglês e sem vozes.
+static int detect_language(int reg) {
     if (cfg.language >= 0) return cfg.language;
+    int a[LANG_MAX], n;
+    char list[LANG_MAX * 3 + 1];
     for (char d = 'C'; d <= 'Z'; d++) {
         char root[4] = { d, ':', '\\', 0 };
         if (GetDriveTypeA(root) != DRIVE_CDROM) continue;
         char pat[MAX_PATH]; snprintf(pat, sizeof pat, "%c:\\Datas\\SPEECH\\*", d);
-        WIN32_FIND_DATAA fd; HANDLE h = FindFirstFileA(pat, &fd);
-        if (h == INVALID_HANDLE_VALUE) continue;
-        int found = -1;
-        do { if ((fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) && fd.cFileName[0] >= '0' && fd.cFileName[0] <= '9') found = atoi(fd.cFileName); } while (found < 0 && FindNextFileA(h, &fd));
-        FindClose(h);
-        if (found >= 0) { logf_("idioma detectado pelas falas do CD (%c:): %02d", d, found); return found; }
+        if ((n = speech_dirs(pat, a)) <= 0) continue;
+        int l = lang_pick(a, n, reg);
+        list[0] = 0; for (int i = 0; i < n; i++) snprintf(list + 3 * i, 4, " %02d", a[i]);
+        logf_("idioma detectado pelas falas do CD (%c:): %02d (no disco:%s; registro %d)", d, l, list, reg);
+        return l;
     }
     // sem CD: procura falas copiadas para a pasta do jogo
     char pat[MAX_PATH]; snprintf(pat, sizeof pat, "%s\\..\\SPEECH\\*", g_dir);
-    WIN32_FIND_DATAA fd; HANDLE h = FindFirstFileA(pat, &fd);
-    if (h != INVALID_HANDLE_VALUE) {
-        int found = -1;
-        do { if ((fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) && fd.cFileName[0] >= '0' && fd.cFileName[0] <= '9') found = atoi(fd.cFileName); } while (found < 0 && FindNextFileA(h, &fd));
-        FindClose(h);
-        if (found >= 0) return found;
-    }
+    if ((n = speech_dirs(pat, a)) > 0) return lang_pick(a, n, reg);
     return -1;
 }
 static int fake_install_path(char *out, DWORD cap);
@@ -7342,8 +7353,9 @@ static LONG WINAPI h_RegQueryValueExA(HKEY k, LPCSTR name, LPDWORD res, LPDWORD 
         if (!name || _stricmp(name, "language")) return r;
     } else r = r_RegQueryValueExA(k, name, res, type, data, cb);
     if (name && !_stricmp(name, "language")) {
-        if (g_lang < 0) g_lang = detect_language();
         DWORD orig = (r == ERROR_SUCCESS && data && cb && *cb >= 1) ? data[0] : 0xffffffff;
+        static int lang_done;
+        if (!lang_done) { lang_done = 1; g_lang = detect_language(orig <= 255 ? (int)orig : -1); }
         if (g_lang >= 0 && data && cb && *cb >= 4) {
             *(DWORD *)data = (DWORD)g_lang; *cb = 4; if (type) *type = REG_DWORD; r = ERROR_SUCCESS;
         }
