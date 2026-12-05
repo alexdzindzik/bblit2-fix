@@ -2333,19 +2333,21 @@ static void cena_load_index(void) {
     if (t) { t[n] = 0; cena_cores_parse(&g_cena_cores, (const char *)t); free(t); } else free(b);
     logf_("cenario: %d texturas em hd\\cena, %d com as cores conferidas (cores.txt)", g_cena_idx.n, g_cena_cores.n);
 }
-// B6: o BMP 4x pronto para enviar (borda espalhada), ou NULL (ausente, inválido ou fora do tamanho: fica a original;
-// o log avisa uma vez por assinatura)
-static DWORD *cena_read(unsigned long long sig, int w, int h) {
+// B6: o BMP 4x ou 8x pronto para enviar (borda espalhada) e a escala em *k, ou NULL (ausente, inválido ou fora do
+// tamanho: fica a original; o log avisa uma vez por assinatura)
+static DWORD *cena_read(unsigned long long sig, int w, int h, int *k) {
     char p[MAX_PATH]; snprintf(p, sizeof p, "%s\\hd\\cena\\%016llx.bmp", g_dir, sig);
     size_t n = 0; unsigned char *b = file_read(p, &n);
     int W = 0, H = 0; DWORD *px = NULL;
-    if (b && bmp32_parse(b, n, &W, &H, NULL) && cena_size_ok(w, h, W, H) && (px = malloc((size_t)W * H * 4)))
+    *k = 0;
+    if (b && bmp32_parse(b, n, &W, &H, NULL) && (*k = cena_escala(w, h, W, H)) && (px = malloc((size_t)W * H * 4)))
         bmp32_parse(b, n, &W, &H, (uint32_t *)px);
     free(b);
     if (px) { tex_dilate(px, W, H); return px; }
     if (!cena_idx_has(&g_cena_avisos, sig) && cena_idx_add(&g_cena_avisos, sig)) {
         cena_idx_sort(&g_cena_avisos);
-        logf_("cenario: %s invalido ou fora do tamanho (%dx%d, esperado %dx%d, BMP 32 bits)", p, W, H, w * 4, h * 4);
+        logf_("cenario: %s invalido ou fora do tamanho (%dx%d, esperado %dx%d ou %dx%d, BMP 32 bits)", p, W, H,
+              w * 4, h * 4, w * 8, h * 8);
     }
     return NULL;
 }
@@ -2372,9 +2374,9 @@ static void cena_sync(void) {
         if (hd_is(e->name) == g_cena_want) continue;   // já está no estado pedido
         glBindTexture(GL_TEXTURE_2D, e->name);
         if (g_cena_want) {
-            DWORD *nv = cena_read(e->sig, e->w, e->h);
+            int k = 0; DWORD *nv = cena_read(e->sig, e->w, e->h, &k);
             if (!nv) { miss++; continue; }       // sem BMP que sirva: fica a original
-            upload_rgba(GL_TEXTURE_2D, e->ifmt, e->w * 4, e->h * 4, nv);
+            upload_rgba(GL_TEXTURE_2D, e->ifmt, e->w * k, e->h * k, nv);
             free(nv);
             hd_mark(e->name, 1);
         } else {
@@ -2442,9 +2444,9 @@ static int hd_replace(GLenum t, GLint ifmt, int w, int h, const DWORD *rgba, uns
         if (!cena_tab_put(&g_cena_tab, name, hs, w, h, ifmt, (const uint32_t *)rgba)) return 0;
         g_hd_rc = wglGetCurrentContext();           // os nomes da tabela valem neste contexto (hd_reset quando ele acaba)
         if (!g_cena_on) return 0;
-        DWORD *nv = cena_read(hs, w, h);
+        int k = 0; DWORD *nv = cena_read(hs, w, h, &k);
         if (!nv) return 0;
-        upload_rgba(t, ifmt, W, H, nv);
+        upload_rgba(t, ifmt, w * k, h * k, nv);
         free(nv);
         hd_mark(name, 1);
         g_cena_n++;
@@ -2513,7 +2515,7 @@ static int tex_upload_hd(GLenum t, GLint ifmt, GLsizei w, GLsizei h, GLenum f, G
     return done;
 }
 // glTexSubImage2D nível 0. O jogo acha que a textura tem o tamanho que ele enviou; se ela está em HD, o tamanho
-// real é 4x. Pedaço de textura HD: redesenha o pedaço na posição x4. Textura inteira (o jogo reaproveita texturas
+// real é 4x (as do cenário podem ser 8x). Pedaço de textura HD: redesenha o pedaço na posição x4 (ou x8). Textura inteira (o jogo reaproveita texturas
 // do mesmo tamanho assim): vale como um glTexImage2D novo — vai em HD se estiver na lista, senão volta ao 1x.
 static int tex_sub_hd(GLenum t, GLint x, GLint y, GLsizei w, GLsizei h, GLenum f, GLenum ty, const void *px) {
     if (t != GL_TEXTURE_2D || !px || w <= 0 || h <= 0 || w > 1024 || h > 1024) return 0;
@@ -2525,7 +2527,8 @@ static int tex_sub_hd(GLenum t, GLint x, GLint y, GLsizei w, GLsizei h, GLenum f
     if (!is_hd && (x || y) && !ce) return 0;        // pedaço de uma textura comum
     GLint TW = 0, TH = 0;
     glGetTexLevelParameteriv(t, 0, GL_TEXTURE_WIDTH, &TW); glGetTexLevelParameteriv(t, 0, GL_TEXTURE_HEIGHT, &TH);
-    int LW = is_hd ? TW / 4 : TW, LH = is_hd ? TH / 4 : TH;            // tamanho do ponto de vista do jogo
+    int k = is_hd && ce && ce->w > 0 && ce->h > 0 && cena_escala(ce->w, ce->h, TW, TH) == 8 ? 8 : 4;   // B6: 8x
+    int LW = is_hd ? TW / k : TW, LH = is_hd ? TH / k : TH;            // tamanho do ponto de vista do jogo
     if (is_hd && (x + w > LW || y + h > LH)) {      // não cabe: a textura não é mais a nossa
         static int nl; if (nl++ < 20) logf_("textura %d: marca HD velha descartada (pedaco %d,%d %dx%d, textura %dx%d)", name, x, y, w, h, TW, TH);
         hd_mark((GLuint)name, 0); swap_forget((GLuint)name); cena_tab_drop(&g_cena_tab, (GLuint)name);
@@ -2543,15 +2546,19 @@ static int tex_sub_hd(GLenum t, GLint x, GLint y, GLsizei w, GLsizei h, GLenum f
         }
         if (!full && !is_hd) {                      // pedaço numa textura do cenário com a original: vai em 1x
         } else if (!full) {                         // pedaço de textura HD
-            DWORD *big = malloc((size_t)w * h * 64);
+            DWORD *big = malloc((size_t)w * h * k * k * 4);
             if (big) {
-                xbr4x(rgba, w, h, big); tex_dilate(big, w * 4, h * 4);
+                xbr4x(rgba, w, h, big);
+                if (k == 8)                         // 8x: o xBR 4x dobrado (de trás para frente, no mesmo buffer)
+                    for (int yy = h * 8 - 1; yy >= 0; yy--) for (int xx = w * 8 - 1; xx >= 0; xx--)
+                        big[(size_t)yy * w * 8 + xx] = big[(size_t)(yy / 2) * w * 4 + xx / 2];
+                tex_dilate(big, w * k, h * k);
                 GLint al = 4, rl = 0, sr = 0, sp = 0;
                 glGetIntegerv(GL_UNPACK_ALIGNMENT_, &al); glGetIntegerv(GL_UNPACK_ROW_LENGTH_, &rl);
                 glGetIntegerv(GL_UNPACK_SKIP_ROWS_, &sr); glGetIntegerv(GL_UNPACK_SKIP_PIXELS_, &sp);
                 glPixelStorei(GL_UNPACK_ALIGNMENT_, 4); glPixelStorei(GL_UNPACK_ROW_LENGTH_, 0);
                 glPixelStorei(GL_UNPACK_SKIP_ROWS_, 0); glPixelStorei(GL_UNPACK_SKIP_PIXELS_, 0);
-                r_TexSubImage2D(t, 0, x * 4, y * 4, w * 4, h * 4, GL_RGBA, GL_UNSIGNED_BYTE, big);
+                r_TexSubImage2D(t, 0, x * k, y * k, w * k, h * k, GL_RGBA, GL_UNSIGNED_BYTE, big);
                 glPixelStorei(GL_UNPACK_ALIGNMENT_, al); glPixelStorei(GL_UNPACK_ROW_LENGTH_, rl);
                 glPixelStorei(GL_UNPACK_SKIP_ROWS_, sr); glPixelStorei(GL_UNPACK_SKIP_PIXELS_, sp);
                 free(big); ok = 1;

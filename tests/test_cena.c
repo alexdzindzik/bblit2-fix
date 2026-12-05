@@ -28,12 +28,16 @@ static void test_idx(void) {
     CHECK(x.n == 0 && x.v == NULL);
 }
 
-static void test_size_ok(void) {
-    CHECK(cena_size_ok(32, 32, 128, 128) == 1);
-    CHECK(cena_size_ok(32, 16, 128, 64) == 1);
-    CHECK(cena_size_ok(32, 32, 128, 64) == 0);
-    CHECK(cena_size_ok(32, 32, 64, 64) == 0);
-    CHECK(cena_size_ok(0, 0, 0, 0) == 0);
+static void test_escala(void) {
+    CHECK(cena_escala(32, 32, 128, 128) == 4);
+    CHECK(cena_escala(32, 16, 128, 64) == 4);
+    CHECK(cena_escala(32, 32, 256, 256) == 8);                       // 8x também serve
+    CHECK(cena_escala(64, 32, 512, 256) == 8);
+    CHECK(cena_escala(32, 32, 256, 128) == 0);                       // 8x num lado e 4x no outro, não
+    CHECK(cena_escala(32, 32, 128, 64) == 0);
+    CHECK(cena_escala(32, 32, 64, 64) == 0);                         // 2x, não
+    CHECK(cena_escala(32, 32, 512, 512) == 0);                       // 16x, não
+    CHECK(cena_escala(0, 0, 0, 0) == 0);
 }
 
 static void test_tab(void) {
@@ -93,7 +97,7 @@ static void test_cores(void) {   // revisão do B6: a mesma assinatura de desenh
     CHECK(c.n == 0 && cena_cores_ok(&c, 0x0046662713ca5455ULL, 0x2ULL) == 1);
 }
 int main(void) {
-    test_sig_from_name(); test_idx(); test_size_ok(); test_tab(); test_patch(); test_cores();
+    test_sig_from_name(); test_idx(); test_escala(); test_tab(); test_patch(); test_cores();
     printf("%d/%d verificações ok\n", checks - fails, checks);
     return fails ? 1 : 0;
 }

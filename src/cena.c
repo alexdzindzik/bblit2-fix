@@ -53,7 +53,11 @@ int cena_idx_has(const CENA_IDX *x, unsigned long long sig) {
 }
 void cena_idx_free(CENA_IDX *x) { free(x->v); x->v = NULL; x->n = x->cap = 0; }
 
-int cena_size_ok(int w, int h, int W, int H) { return w > 0 && h > 0 && W == 4 * w && H == 4 * h; }
+int cena_escala(int w, int h, int W, int H) {
+    if (w <= 0 || h <= 0) return 0;
+    for (int k = 4; k <= 8; k += 4) if (W == k * w && H == k * h) return k;
+    return 0;
+}
 
 CENA_TEX *cena_tab_get(CENA_TAB *t, unsigned name) {
     for (int i = 0; i < t->n; i++) if (t->e[i].name == name) return &t->e[i];
