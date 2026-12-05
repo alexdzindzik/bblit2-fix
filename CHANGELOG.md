@@ -1,6 +1,6 @@
 # Histórico de versões
 
-## Próxima versão (em andamento)
+## 0.16
 - **Qualidade automática corrigida**: ela devia reduzir o antisserrilhado quando o PC não segura 30 fps dentro da fase, mas desde a 0.11 conferia o estado errado do jogo (2, que são os menus) e nunca agia nas fases. Agora confere o estado 1 (dentro da fase), conferido nos logs de várias sessões: 10 e 4 nos vídeos de abertura, 2 nos menus, 5 e 6 na carga, 1 dentro da fase e 11 ao sair dela.
 - **Texturas do cenário também em 8×**: além do BMP 4×, `bin\hd\cena` aceita o BMP 8× da mesma textura (o dobro da largura e da altura). Serve para chão e parede grandes, que perto da câmera ficavam macios em 1440p. O 4× continua valendo; cada textura usa o tamanho do BMP que estiver na pasta. O Ctrl+F12 e os pedaços que o jogo troca numa textura já carregada seguem a escala de cada uma.
 - **Tela Vídeo em 16:9 a partir de uma imagem (opcional)**: `tools/hd_menu/video16x9.py` monta `bin\hd\video16x9`, e o mod desenha a tela inteira com as marcações que o jogo usa. As resoluções que o jogo esconde (320 x 240 e 512 x 384, que o monitor não tem) ficam apagadas, em cinza. Uma sexta linha mostra a resolução do monitor (a do `native_res`): ela fica marcada quando o jogo está nela, e clicar nela volta para essa resolução sem reiniciar o jogo (vale ao entrar na fase, como as outras opções de resolução). O Brilho funciona como a barra do Som. O mouse e o controle andam por todas as linhas. Sem a pasta, ou com `menu_hd=0`, fica a tela de antes.
