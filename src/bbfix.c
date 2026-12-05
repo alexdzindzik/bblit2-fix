@@ -39,8 +39,22 @@
 #include "cena.h"
 #include "diag.h"
 #include "nodepool.h"
+#include "addrmap.h"
+#include "addr_int.h"
 
 #define FIX_VERSION "0.16"
+
+// ---------------------------------------------------------------- versões do bblit2.exe
+// Todos os endereços do jogo no mod são os do executável brasileiro. Com o internacional (inglês e outros 5 idiomas,
+// mesmo código com pequenas diferenças e os dados em outro lugar), cada um passa por GA() com a tabela gerada por
+// tools/versoes/mapa_enderecos.py; com o brasileiro, GA() devolve o próprio endereço.
+static const ADDR_SEG *g_ga_code, *g_ga_data;
+static int g_ga_ncode, g_ga_ndata;
+static unsigned ga_map(unsigned a) {
+    if (!g_ga_code) return a;
+    return a < 0x481000 ? addr_map(g_ga_code, g_ga_ncode, a) : addr_map(g_ga_data, g_ga_ndata, a);
+}
+#define GA(x) ((DWORD)ga_map((unsigned)(x)))
 
 // ---------------------------------------------------------------- config / log
 static struct {
@@ -153,9 +167,17 @@ static void load_config(void) {
 
 // ---------------------------------------------------------------- host check / memory patch
 static int host_ok;
+// os n bytes do jogo no endereço (do brasileiro) va são os esperados? Na versão internacional, aceita onde o esperado
+// tem um endereço do jogo (absoluto ou de call/jmp) que traduz para o que está lá
+static int code_eq(DWORD va, const void *expect, int n) {
+    DWORD a = GA(va);
+    if (!a) return 0;
+    if (!g_ga_code) return !memcmp((const void *)a, expect, n);
+    return addr_code_match((const unsigned char *)a, a, (const unsigned char *)expect, va, n, ga_map);
+}
 static int patch_bytes(DWORD va, const char *expect, int n, const char *repl) {
-    BYTE *p = (BYTE *)va;
-    if (memcmp(p, expect, n) != 0) { logf_("patch %08lx: bytes inesperados, ignorado", va); return 0; }
+    if (!code_eq(va, expect, n)) { logf_("patch %08lx: bytes inesperados, ignorado", va); return 0; }
+    BYTE *p = (BYTE *)GA(va);
     DWORD old; VirtualProtect(p, n, PAGE_EXECUTE_READWRITE, &old);
     memcpy(p, repl, n);
     VirtualProtect(p, n, old, &old);
@@ -197,7 +219,7 @@ static void game_log_flush(void) {                     // repetições pendentes
 static volatile LONG g_level_loads;                   // "Level %d Loaded" do jogo: zera o pico de nós por fase
 static void game_say(const char *tag, const char *fmt, const unsigned *args) {
     DWORD a = (DWORD)(size_t)fmt;
-    if (a == 0x4cec74) InterlockedIncrement(&g_level_loads);              // "\nLevel %i Loaded, %s\n\n" (só 0x43696f)
+    if (a == GA(0x4cec74)) InterlockedIncrement(&g_level_loads);              // "\nLevel %i Loaded, %s\n\n" (só 0x43696f)
     if (a < 0x481000 || a >= 0x640000 || g_gl_n >= GAME_LOG_MAX) return;   // o jogo também chama 0x40ae00 com números
     EnterCriticalSection(&g_lock);
     int i, h = (int)((a >> 2) & 255);
@@ -223,9 +245,9 @@ static void __cdecl game_dbg(const char *fmt, ...) { game_say("", fmt, (const un
 static int __cdecl game_err(const char *msg, ...) { game_say(" (erro)", msg, (const unsigned *)(&msg + 1)); return 1; }
 static void game_log_install(void) {
     char j[5]; DWORD rel;
-    j[0] = (char)0xE9; rel = (DWORD)(ULONG_PTR)game_dbg - (0x40ae00 + 5); memcpy(j + 1, &rel, 4);
+    j[0] = (char)0xE9; rel = (DWORD)(ULONG_PTR)game_dbg - (GA(0x40ae00) + 5); memcpy(j + 1, &rel, 4);
     patch_bytes(0x40ae00, "\xc3\x90\x90\x90\x90", 5, j);
-    j[0] = (char)0xE9; rel = (DWORD)(ULONG_PTR)game_err - (0x40aca0 + 5); memcpy(j + 1, &rel, 4);
+    j[0] = (char)0xE9; rel = (DWORD)(ULONG_PTR)game_err - (GA(0x40aca0) + 5); memcpy(j + 1, &rel, 4);
     patch_bytes(0x40aca0, "\xb8\x01\x00\x00\x00", 5, j);
 }
 
@@ -236,9 +258,9 @@ static DWORD crc32_buf(DWORD crc, const BYTE *p, size_t n) {
     while (n--) crc = tab[(crc ^ *p++) & 0xff] ^ (crc >> 8);
     return ~crc;
 }
-// Só a versão brasileira (bblit2.exe 1.0, CRC32 0x647dd079) foi mapeada. Outras versões (ex.: a americana 1.0.3.0)
-// têm o mesmo tamanho e o mesmo código nos primeiros endereços, mas os dados ficam em outro lugar: com qualquer
-// outro arquivo o mod fica desligado (o proxy do DirectInput continua funcionando).
+// Versões reconhecidas: a brasileira (bblit2.exe de 18/01/2001, CRC32 0x647dd079), para a qual os endereços do mod
+// foram escritos, e a internacional (17/11/2000, ADDR_INT_CRC), pela tabela de tradução. Com qualquer outro arquivo o
+// mod fica desligado (o proxy do DirectInput continua funcionando).
 #define HOST_CRC 0x647dd079u
 static int check_host(void) {
     char exe[MAX_PATH]; GetModuleFileNameA(NULL, exe, MAX_PATH);
@@ -253,9 +275,12 @@ static int check_host(void) {
         }
         CloseHandle(h);
     }
-    int ok = size == 880640 && crc == HOST_CRC;
-    logf_("exe: %s (%lu bytes, crc32 %08lx) -> %s", exe, size, crc, ok ? "bblit2.exe PT-BR reconhecido" : "versao NAO suportada: mod desligado (so o proxy dinput fica ativo)");
-    return ok;
+    int br = size == 880640 && crc == HOST_CRC, intl = size == ADDR_INT_SIZE && crc == ADDR_INT_CRC;
+    if (intl) { g_ga_code = addr_int_code; g_ga_ncode = ADDR_INT_CODE_N; g_ga_data = addr_int_data; g_ga_ndata = ADDR_INT_DATA_N; }
+    logf_("exe: %s (%lu bytes, crc32 %08lx) -> %s", exe, size, crc,
+          br ? "bblit2.exe PT-BR reconhecido" : intl ? "bblit2.exe internacional reconhecido (enderecos traduzidos)" :
+          "versao NAO suportada: mod desligado (so o proxy dinput fica ativo)");
+    return br || intl;
 }
 
 // ---------------------------------------------------------------- IAT hooks
@@ -439,7 +464,7 @@ static int toon_pre_on(void) { return cfg.toon_outline || toon_light_on(); }   /
 // PlayStation) e a matriz da câmera já vem na escala da tela, sx = [0x639ef0] (largura 4:3 / 512; a linha de y traz a
 // correção de aspecto). Com K sozinho, o lado sai sx vezes maior que a profundidade e as formas "achatam".
 static float toon_keff(void) {
-    float K = *(volatile float *)0x639eb4, sx = *(volatile float *)0x639ef0;
+    float K = *(volatile float *)GA(0x639eb4), sx = *(volatile float *)GA(0x639ef0);
     float k = K * (sx > 0.1f && sx < 100 ? sx : 1.0f);
     static float last;
     if (k != last && cfg.debug) { last = k; logf_("volume e sombras: K %.0f x escala %.3f = %.0f", K, sx, k); }
@@ -456,9 +481,9 @@ static void rec_col(double r, double g, double b, double a) { double d[4] = { r,
 // chaves do pool (etapa 2): posição do pool -> (k0, k1) escrita neste quadro; k0 = bloco do cenário ou vértices da
 // malha, k1 = (ocorrência no quadro << 16) | número do ponto. Marcadas pelos ganchos bbfix_room/bbfix_mesh_*.
 #define TAG_CAP 70000          // o pool do jogo tem 0x111700 bytes = 70 000 posições de 16 bytes
-#define G_POOL (*(volatile DWORD *)0x4d0844)
-#define G_POOL_OBJ (*(volatile DWORD *)0x4d0848)
-#define G_POOL_USED (*(volatile DWORD *)0x4d084c)
+#define G_POOL (*(volatile DWORD *)GA(0x4d0844))
+#define G_POOL_OBJ (*(volatile DWORD *)GA(0x4d0848))
+#define G_POOL_USED (*(volatile DWORD *)GA(0x4d084c))
 static unsigned g_tag_k0[TAG_CAP], g_tag_k1[TAG_CAP], g_tag_fr[TAG_CAP], g_tag_frame = 1;
 static int g_tag_on;
 static DWORD g_tag_list[TAG_CAP]; static int g_tag_n;   // posições marcadas neste quadro
@@ -556,7 +581,7 @@ static void rec_close(void) {
     PT_TAB pt = g_pt_prev; g_pt_prev = g_pt_show; g_pt_show = g_pt_rec; g_pt_rec = pt;
     g_prev_ok = g_rec_ok; g_prev_t = g_show_t; g_prev_tick = g_show_tick;
     LARGE_INTEGER now; QueryPerformanceCounter(&now);
-    g_rec_ok = ok; g_show_t = now.QuadPart; g_show_tick = *(volatile DWORD *)0x4d0708;
+    g_rec_ok = ok; g_show_t = now.QuadPart; g_show_tick = *(volatile DWORD *)GA(0x4d0708);
     g_pair_ok = g_rec_ok && g_prev_ok && g_tag_on && g_show_tick == g_prev_tick + 1 && g_show_t > g_prev_t;
     if (g_pair_ok) pair_prepare();
     g_rec_bad = 0;
@@ -725,8 +750,8 @@ static void after_swap(void) {
         if (cfg.debug) { EnterCriticalSection(&g_lock); game_log_flush(); LeaveCriticalSection(&g_lock); }
         if (cfg.debug) {                                 // limites internos do jogo (texturas e efeitos sonoros da fase)
             static int last[5] = { -1, -1, -1, -1, -1 };
-            int v[5] = { *(volatile int *)0x4d07a0, *(volatile int *)0x48838c, *(volatile int *)0x488390, *(volatile int *)0x4d079c,
-                         *(volatile short *)0x63bb7a };
+            int v[5] = { *(volatile int *)GA(0x4d07a0), *(volatile int *)GA(0x48838c), *(volatile int *)GA(0x488390), *(volatile int *)GA(0x4d079c),
+                         *(volatile short *)GA(0x63bb7a) };
             if (memcmp(v, last, sizeof v)) {
                 memcpy(last, v, sizeof v);
                 logf_("jogo: ultimo id de textura %d, variantes (desce de 990) em %d, de arquivo (sobe de 991) em %d, texturas %d; efeitos sonoros %d de 162",
@@ -741,7 +766,7 @@ static void after_swap(void) {
         a0 = now; af0 = g_frames;
         int focused = 0; { HWND fg = GetForegroundWindow(); DWORD pid = 0; if (fg) GetWindowThreadProcessId(fg, &pid); focused = pid == GetCurrentProcessId(); }
         // só dentro da fase (vídeos e menus rodam a outro ritmo)
-        if (pacer_slow_window(cfg.auto_quality, focused, *(volatile int *)0x4d0800, g_fbo_ok, fps)) slow++; else slow = 0;
+        if (pacer_slow_window(cfg.auto_quality, focused, *(volatile int *)GA(0x4d0800), g_fbo_ok, fps)) slow++; else slow = 0;
         if (slow >= 5) {
             slow = 0;
             if (cfg.ssaa > 1) cfg.ssaa = 1; else if (cfg.msaa > 2) cfg.msaa = 2; else if (cfg.msaa) cfg.msaa = 0; else fx.on = 0;
@@ -1302,7 +1327,7 @@ static void va_why(int k, const char *why) {        // debug: cada motivo de sa�
 // ajusta o retângulo r da imagem interna (vastate.c decide quando e onde)
 static void va_run(VA_RECT r) {
     if (g_va_mode != VA_SCENE) { va_why(1, "ajuste nas paletas"); return; }
-    double hue = *(volatile double *)0x63a050, sat = *(volatile double *)0x63a058, val = *(volatile double *)0x63a060;
+    double hue = *(volatile double *)GA(0x63a050), sat = *(volatile double *)GA(0x63a058), val = *(volatile double *)GA(0x63a060);
     if (ca_is_identity(hue, sat, val)) { va_why(2, "menu Video no padrao"); return; }
     if (!g_va_ok || !g_fbo_ok || wglGetCurrentContext() != g_fbo_rc) {
         static int nl; if (!nl++) logf_("menu Video: sem o alvo da cena, ajuste desligado nesta sessao (paletas ja sem ajuste)");
@@ -2802,7 +2827,7 @@ static void fill_crop(void) {
     for (int i = 1; i < sh_n; i++) { if (sh_v[i].x < sh_v[a].x) a = i; if (sh_v[i].x > sh_v[b].x) b = i; }
     float wa = sh_v[a].tc[3] != 0 ? sh_v[a].tc[3] : 1, wb = sh_v[b].tc[3] != 0 ? sh_v[b].tc[3] : 1;
     float x0 = sh_v[a].x, x1 = sh_v[b].x, s0 = sh_v[a].tc[0] / wa, s1 = sh_v[b].tc[0] / wb;
-    float sx = *(volatile float *)0x639ef0, full = sx > 0.1f && sx < 100 ? 79 * sx : 0;
+    float sx = *(volatile float *)GA(0x639ef0), full = sx > 0.1f && sx < 100 ? 79 * sx : 0;
     int right = (x0 + x1) / 2 > g_ortho_cx;
     for (int i = 0; i < sh_n; i++) {
         float w = sh_v[i].tc[3] != 0 ? sh_v[i].tc[3] : 1;
@@ -2875,7 +2900,7 @@ static void power_draw(void) {
     if (!e) return;
     int slot = (int)(e - g_medal); POWER *p = &g_power[slot];
     int k = sh_mode == GL_QUADS ? 4 : 6;
-    short w = *(volatile short *)(slot ? 0x4cf1ea : 0x4cf1da);
+    short w = *(volatile short *)(slot ? GA(0x4cf1ea) : GA(0x4cf1da));
     if (!g_tag_on || !p->ok || !p->fill_ok || !hud_power_visible(w)) return;   // pacote pela metade ou sem chaves: como antes
     GLuint tex = GLN_POWER_BASE + (GLuint)slot;
     for (int g = 0; g + k <= sh_n; g += k) {
@@ -2907,10 +2932,10 @@ static void power_draw(void) {
 // (80 ms), mudando só a ponta de fora do preenchimento. O jogo não muda: é só o desenho
 static void power_smooth(int slot) {
     POWER *p = &g_power[slot];
-    float sx = *(volatile float *)0x639ef0;
+    float sx = *(volatile float *)GA(0x639ef0);
     if (sh_n < 3 || !(sx > 0.1f && sx < 100)) return;
-    short w = *(volatile short *)(slot ? 0x4cf1ea : 0x4cf1da);
-    int value = *(volatile BYTE *)(slot ? 0x4d294e : 0x4d294d);
+    short w = *(volatile short *)(slot ? GA(0x4cf1ea) : GA(0x4cf1da));
+    int value = *(volatile BYTE *)(slot ? GA(0x4d294e) : GA(0x4d294d));
     LARGE_INTEGER f, t; QueryPerformanceFrequency(&f); QueryPerformanceCounter(&t);
     double now = (double)t.QuadPart / (double)f.QuadPart, dt = now - p->t_last;
     float target = hud_power_target(w, value);
@@ -3263,9 +3288,9 @@ static void pair_prepare(void) {
     ip_map_clear(&g_map_a); ip_map_clear(&g_map_bad);
     for (int i = 0; i < na; i++) ok &= ip_map_put(&g_map_a, A[i].k0, A[i].k1, i);
     if (!ok) { g_pair_ok = 0; return; }                  // mais pontos que o mapa: sem interpolação neste tick
-    double K = *(volatile float *)0x639eb4;
+    double K = *(volatile float *)GA(0x639eb4);
     if (!(K > 0)) K = 1;
-    float sent = -*(volatile float *)0x639ebc;           // z que o cenário grava para ponto atrás da câmera
+    float sent = -*(volatile float *)GA(0x639ebc);           // z que o cenário grava para ponto atrás da câmera
     for (int i = 0; i < nb; i++) {
         g_ip_a[i] = g_ip_tc[i] = g_ip_col[i] = -1; g_ip_why[i] = IP_W_OK;
         if (B[i].op == GR_VERTEX) g_ip_st.vtx++;
@@ -4043,7 +4068,7 @@ static void present_extra(void) {
     g_where = "jogo";
 }
 static int split_screen(void) {                      // tela dividida: o jogo desenha cada jogador com a própria câmera
-    int on = *(volatile BYTE *)0x4d2bd4 > 1;           // jogadores desenhados por quadro (0x40144b)
+    int on = *(volatile BYTE *)GA(0x4d2bd4) > 1;           // jogadores desenhados por quadro (0x40144b)
     static int last = -1;
     if (on != last) { if (last >= 0 || on) logf_("fps: tela dividida %s", on ? "ligada: quadros extras sem interpolar" : "desligada: interpolacao de volta"); last = on; }
     return on;
@@ -4059,21 +4084,21 @@ static void __cdecl bbfix_pacer(void) {
     if (ip_active()) {                                   // etapa 2: quadro logo agora e os da grade, interpolados
         static LONGLONG g0, freq, period;
         if (!freq) { LARGE_INTEGER f; QueryPerformanceFrequency(&f); freq = f.QuadPart; period = pacer_period(freq, cfg.fps); }
-        LONGLONG start = *(volatile LONGLONG *)0x639b10, end = start + *(volatile LONGLONG *)0x639af0, margin = freq / 500, t;
+        LONGLONG start = *(volatile LONGLONG *)GA(0x639b10), end = start + *(volatile LONGLONG *)GA(0x639af0), margin = freq / 500, t;
         if (!g0) g0 = start;
         g_where = "repeticao (extra)"; replay_ip(ip_alpha_now()); present_extra();
         LARGE_INTEGER now; QueryPerformanceCounter(&now);
         LONGLONG after = now.QuadPart;
-        while (!*(volatile DWORD *)0x4d07f8 && (t = pacer_next(g0, period, start, after, end, margin)) >= 0) {
+        while (!*(volatile DWORD *)GA(0x4d07f8) && (t = pacer_next(g0, period, start, after, end, margin)) >= 0) {
             do { QueryPerformanceCounter(&now); if (now.QuadPart < t) YieldProcessor(); } while (now.QuadPart < t);
             g_where = "repeticao (extra)"; replay_ip(ip_alpha_now()); present_extra();
             QueryPerformanceCounter(&now);
             after = now.QuadPart > t ? now.QuadPart : t;
         }
-    } else if (g_rec_on && g_rec_ok && !g_extra_off && g_swap_dc && !*(volatile DWORD *)0x4d07f8 && !(g_hwnd && IsIconic(g_hwnd))) {
+    } else if (g_rec_on && g_rec_ok && !g_extra_off && g_swap_dc && !*(volatile DWORD *)GA(0x4d07f8) && !(g_hwnd && IsIconic(g_hwnd))) {
         static LONGLONG g0, freq, period;
         if (!freq) { LARGE_INTEGER f; QueryPerformanceFrequency(&f); freq = f.QuadPart; period = pacer_period(freq, cfg.fps); }
-        LONGLONG start = *(volatile LONGLONG *)0x639b10, end = start + *(volatile LONGLONG *)0x639af0, margin = freq / 500, t;
+        LONGLONG start = *(volatile LONGLONG *)GA(0x639b10), end = start + *(volatile LONGLONG *)GA(0x639af0), margin = freq / 500, t;
         if (!g0) g0 = start;
         LARGE_INTEGER now; QueryPerformanceCounter(&now);
         LONGLONG after = now.QuadPart;                     // pontos que já passaram ficam para trás (sem rajada)
@@ -4088,7 +4113,7 @@ static void __cdecl bbfix_pacer(void) {
             after = now.QuadPart > t ? now.QuadPart : t;
         }
     }
-    ((void (*)(void))0x415700)();
+    ((void (*)(void))GA(0x415700))();
 }
 // ---------------------------------------------------------------- 60 fps (etapa 2): marcação das chaves no pool
 static struct { DWORD p, fr; unsigned n; } g_occ[1024];   // ocorrências de cada bloco/malha no quadro
@@ -4107,7 +4132,7 @@ static int __cdecl bbfix_room(void *blk) {             // 0x405470(bloco*): o po
         g_tag_cur_cls = TOON_CLS_BLOCK;
         for (DWORD i = 0; i < n && i < 0x4000; i++) tag_slot(first + i, (unsigned)(ULONG_PTR)blk, ip_key1(oc, n, i));
     }
-    return ((int (__cdecl *)(void *))0x405470)(blk);
+    return ((int (__cdecl *)(void *))GA(0x405470))(blk);
 }
 // malha = { vértices*, n }; vértice de 8 bytes, posição no pool na palavra +6. A chave é o nó da peça (o objeto do jogo
 // que aponta para a malha em +0xc): a animação troca a malha do nó, o nó fica. Os chamadores têm o nó em esi ou edi;
@@ -4128,11 +4153,11 @@ static void tag_mesh(void *mesh) {
 int __cdecl bbfix_mesh_a(void *mesh, int a, int b);
 int __cdecl bbfix_mesh_b(void *mesh);
 static void mesh_site(DWORD ret) {  // volta para o jogo logo depois da chamada trocada (call rel32, 5 bytes)
-    g_tag_cur_cls = ret == 0x464726 ? TOON_CLS_MESH1 : ret == 0x469b1b ? TOON_CLS_MESH2 : ret == 0x463f67 ? TOON_CLS_MESH3 : ret == 0x469ada ? TOON_CLS_MESH4 : TOON_CLS_NONE;
+    g_tag_cur_cls = ret == GA(0x464726) ? TOON_CLS_MESH1 : ret == GA(0x469b1b) ? TOON_CLS_MESH2 : ret == GA(0x463f67) ? TOON_CLS_MESH3 : ret == GA(0x469ada) ? TOON_CLS_MESH4 : TOON_CLS_NONE;
     g_cls_pieces[g_tag_cur_cls]++;
 }
-int __cdecl bbfix_mesh_a(void *mesh, int a, int b) { mesh_site((DWORD)(ULONG_PTR)__builtin_return_address(0)); tag_mesh(mesh); bbfix_mesh_node = bbfix_mesh_aux = 0; return ((int (__cdecl *)(void *, int, int))0x406d90)(mesh, a, b); }
-int __cdecl bbfix_mesh_b(void *mesh) { mesh_site((DWORD)(ULONG_PTR)__builtin_return_address(0)); tag_mesh(mesh); bbfix_mesh_node = bbfix_mesh_aux = 0; return ((int (__cdecl *)(void *))0x406df0)(mesh); }
+int __cdecl bbfix_mesh_a(void *mesh, int a, int b) { mesh_site((DWORD)(ULONG_PTR)__builtin_return_address(0)); tag_mesh(mesh); bbfix_mesh_node = bbfix_mesh_aux = 0; return ((int (__cdecl *)(void *, int, int))GA(0x406d90))(mesh, a, b); }
+int __cdecl bbfix_mesh_b(void *mesh) { mesh_site((DWORD)(ULONG_PTR)__builtin_return_address(0)); tag_mesh(mesh); bbfix_mesh_node = bbfix_mesh_aux = 0; return ((int (__cdecl *)(void *))GA(0x406df0))(mesh); }
 void bbfix_stub_a_edi(void); void bbfix_stub_a_esi(void); void bbfix_stub_b_esi(void);
 __asm__(".text\n"
         ".globl _bbfix_stub_a_edi\n_bbfix_stub_a_edi:\n\tmovl %edi, _bbfix_mesh_node\n\tmovl %esi, _bbfix_mesh_aux\n\tjmp _bbfix_mesh_a\n"
@@ -4145,20 +4170,21 @@ __asm__(".text\n"
 #define WALK_FX 1.75f
 #define WALK_FY 1.5f
 static int __cdecl bbfix_walk(void *node) {
-    memcpy(g_ip_cam.r, (const void *)0x639e60, sizeof g_ip_cam.r); memcpy(g_ip_cam.o, (const void *)0x639ea0, sizeof g_ip_cam.o);
+    memcpy(g_ip_cam.r, (const void *)GA(0x639e60), sizeof g_ip_cam.r); memcpy(g_ip_cam.o, (const void *)GA(0x639ea0), sizeof g_ip_cam.o);
     g_ip_cam.n++;
-    volatile float *lim = (volatile float *)0x639f18;
+    volatile float *lim = (volatile float *)GA(0x639f18);
     float keep[4] = { lim[0], lim[1], lim[2], lim[3] }, w[4];
     ip_widen(keep, WALK_FX, WALK_FY, w);
     for (int i = 0; i < 4; i++) lim[i] = w[i];
-    int r = ((int (__cdecl *)(void *))0x4052b0)(node);
+    int r = ((int (__cdecl *)(void *))GA(0x4052b0))(node);
     for (int i = 0; i < 4; i++) lim[i] = keep[i];
     return r;
 }
 // troca um "call alvo" (E8) do jogo por "call fn", conferindo o alvo antes
-static int patch_call(DWORD site, DWORD expect, void *fn) {
+static int patch_call(DWORD site_br, DWORD expect, void *fn) {
+    DWORD site = GA(site_br), want = GA(expect);
     BYTE *p = (BYTE *)site;
-    if (p[0] != 0xE8 || site + 5 + *(DWORD *)(p + 1) != expect) { logf_("patch %08lx: chamada inesperada, ignorado", site); return 0; }
+    if (!site || !want || p[0] != 0xE8 || site + 5 + *(DWORD *)(p + 1) != want) { logf_("patch %08lx: chamada inesperada, ignorado", site_br); return 0; }
     DWORD rel = (DWORD)(ULONG_PTR)fn - (site + 5), old;
     VirtualProtect(p + 1, 4, PAGE_EXECUTE_READWRITE, &old); memcpy(p + 1, &rel, 4); VirtualProtect(p + 1, 4, old, &old);
     FlushInstructionCache(GetCurrentProcess(), p, 5);
@@ -4183,7 +4209,7 @@ static void tag_sprite(DWORD site, DWORD before, DWORD after, DWORD piece) {
     DWORD n = after - before, oc = tag_occ(site), node = piece;
     int by_node = site == TAG_SITE_NODE && piece >= 0x10000;
     g_tag_cur_cls = TOON_CLS_SPRITE;
-    g_tag_cur_pow = by_node ? (unsigned char)hud_power_slot_of(piece, *(volatile DWORD *)0x4d6150, *(volatile DWORD *)0x4d6154) : 0;
+    g_tag_cur_pow = by_node ? (unsigned char)hud_power_slot_of(piece, *(volatile DWORD *)GA(0x4d6150), *(volatile DWORD *)GA(0x4d6154)) : 0;
     if (g_tag_cur_pow && cfg.debug) { static int nl; if (nl < 2) { nl++; logf_("barra do poder: peca %08lx e a do personagem %d", piece, g_tag_cur_pow - 1); } }
     for (DWORD i = 0; i < n; i++) {
         unsigned k0, k1;
@@ -4197,9 +4223,11 @@ void __cdecl bbfix_tag_sprite_now(DWORD site, DWORD before, DWORD arg0) { tag_sp
 // compilador pode reescrever as posições dos argumentos, que para quem passa 2 ou 3 são variáveis do jogo), chama a
 // primitiva, marca as posições novas com o endereço de retorno como local da chamada (e o 1º argumento do jogo, a
 // peça + 8 em 0x464bb4) e devolve eax da primitiva.
+// O contador do pool (0x4d084c) e as primitivas vêm de variáveis com os endereços da versão em uso (prims_addr).
+DWORD bbfix_pool_used_addr, bbfix_prim_fn[10];
 #define PRIM_STUB(k, fn) ".globl _bbfix_prim_" #k "\n_bbfix_prim_" #k ":\n" \
-    "\tpushl 0x4d084c\n\tpushl 20(%esp)\n\tpushl 20(%esp)\n\tpushl 20(%esp)\n\tpushl 20(%esp)\n" \
-    "\tmovl $" #fn ", %eax\n\tcall *%eax\n\taddl $16, %esp\n" \
+    "\tmovl _bbfix_pool_used_addr, %eax\n\tpushl (%eax)\n\tpushl 20(%esp)\n\tpushl 20(%esp)\n\tpushl 20(%esp)\n\tpushl 20(%esp)\n" \
+    "\tmovl _bbfix_prim_fn+" #k "*4, %eax\n\tcall *%eax\n\taddl $16, %esp\n" \
     "\tpushl %eax\n\tpushl 12(%esp)\n\tpushl 8(%esp)\n\tpushl 16(%esp)\n\tcall _bbfix_tag_sprite_now\n\taddl $12, %esp\n" \
     "\tpopl %eax\n\taddl $4, %esp\n\tret\n"
 __asm__(".text\n" PRIM_STUB(0, 0x41c5b0) PRIM_STUB(1, 0x41ca80) PRIM_STUB(2, 0x41c820) PRIM_STUB(3, 0x41cf40)
@@ -4211,14 +4239,19 @@ static void (*const g_prim_wrap[])(void) = { bbfix_prim_0, bbfix_prim_1, bbfix_p
                                              bbfix_prim_5, bbfix_prim_6, bbfix_prim_7, bbfix_prim_8, bbfix_prim_9 };
 // põe os invólucros nos ponteiros que estão com a primitiva original (o renderizador pode refazê-los, por exemplo ao
 // trocar de modo); ponteiro com outro valor fica como está
+static void prims_addr(void) {
+    bbfix_pool_used_addr = GA(0x4d084c);
+    for (int k = 0; k < PRIM_N; k++) bbfix_prim_fn[k] = GA(g_prims[k].fn);
+}
 static void prims_refresh(void) {
     static int last = -1, direct = -1;
     if (!g_tag_on) return;
+    if (!bbfix_pool_used_addr) prims_addr();
     if (direct < 0) direct = patch_call(0x4281a3, 0x427be0, (void *)g_prim_wrap[PRIM_N - 1]);
     int n = 0;
     for (int k = 0; k < PRIM_N - 1; k++) {
-        volatile DWORD *g = (volatile DWORD *)g_prims[k].slot;
-        if (*g == g_prims[k].fn) *g = (DWORD)g_prim_wrap[k];
+        volatile DWORD *g = (volatile DWORD *)GA(g_prims[k].slot);
+        if (*g == GA(g_prims[k].fn)) *g = (DWORD)g_prim_wrap[k];
         n += *g == (DWORD)g_prim_wrap[k];
     }
     if (n != last) { last = n; logf_("fps: sprites com chave (%d de %d ponteiros, chamada direta %s)", n, PRIM_N - 1, direct ? "ok" : "falhou"); }
@@ -4248,7 +4281,7 @@ const double bbfix_brilho_base = V16_BRILHO_BASE, bbfix_brilho_passo = 1.0 / V16
 __asm__(".text\n.globl _bbfix_brilho_ida\n_bbfix_brilho_ida:\n\tfsubl _bbfix_brilho_base\n\tfmull _bbfix_brilho_passo\n\tret\n");
 static void install_brilho(void) {
     if (!cfg.stable_brightness) { logf_("brilho: ida original (stable_brightness=0)"); return; }
-    char r[6]; DWORD rel = (DWORD)(ULONG_PTR)bbfix_brilho_ida - (0x418cff + 5);
+    char r[6]; DWORD rel = (DWORD)(ULONG_PTR)bbfix_brilho_ida - (GA(0x418cff) + 5);
     r[0] = (char)0xE8; memcpy(r + 1, &rel, 4); r[5] = (char)0x90;
     if (patch_bytes(0x418cff, "\xDC\x0D\xA8\x13\x48\x00", 6, r)) logf_("brilho: a tela de Video nao muda mais o Brilho sozinha");
 }
@@ -4271,14 +4304,14 @@ static void mf_note(const BYTE *cam, const BYTE *node, const BYTE *out) {
     }
 }
 static int __cdecl bbfix_node_cam(BYTE *node, BYTE *out, void *chain) {     // 0x405820(nó, saída, pilha de pais)
-    int r = ((int (__cdecl *)(BYTE *, BYTE *, void *))0x405820)(node, out, chain);
-    if (r) mf_note((const BYTE *)0x639e60, node, out);
+    int r = ((int (__cdecl *)(BYTE *, BYTE *, void *))GA(0x405820))(node, out, chain);
+    if (r) mf_note((const BYTE *)GA(0x639e60), node, out);
     return r;
 }
 static void __cdecl bbfix_load_mat(const BYTE *m) {                         // 0x404c30: MATRIX -> floats em 0x63c020
-    ((void (__cdecl *)(const BYTE *))0x404c30)(m);
+    ((void (__cdecl *)(const BYTE *))GA(0x404c30))(m);
     if (g_mf.ptr == m && !memcmp(m, g_mf.r, sizeof g_mf.r)) {   // a mesma rotação (a translação pode ter mudado)
-        memcpy((void *)0x63c020, g_mf.f, sizeof g_mf.f);
+        memcpy((void *)GA(0x63c020), g_mf.f, sizeof g_mf.f);
         if (g_mf_n++ == 0) logf_("matriz dos modelos: primeiro estouro corrigido");
     }
 }
@@ -4292,7 +4325,7 @@ static void install_model_fix(void) {
 }
 static void install_pacer(void) {
     if (!g_rec_on || !g_extra_on) return;
-    char r[5]; DWORD rel = (DWORD)(ULONG_PTR)bbfix_pacer - (0x4013a1 + 5);
+    char r[5]; DWORD rel = (DWORD)(ULONG_PTR)bbfix_pacer - (GA(0x4013a1) + 5);
     r[0] = (char)0xE8; memcpy(r + 1, &rel, 4);
     if (!patch_bytes(0x4013a1, "\xE8\x5A\x43\x01\x00", 5, r)) { g_rec_on = 0; logf_("fps: chamada da espera do jogo nao encontrada, usando 30"); }
 }
@@ -5570,26 +5603,26 @@ static BOOL WINAPI h_EndPaint(HWND w, const PAINTSTRUCT *ps) { if (is_game_wnd(w
 // +0x110 próximo.
 static BYTE *fe_menu(void) {
     if (g_gl_on) return NULL;                                  // em jogo (OpenGL na janela)
-    int idx = *(volatile int *)0x63972c;
+    int idx = *(volatile int *)GA(0x63972c);
     if (idx < 0 || idx > 64) return NULL;
-    BYTE *d = *(BYTE **)(0x639324 + 36 * idx);
+    BYTE *d = *(BYTE **)(GA(0x639324) + 36 * idx);
     if (!d || IsBadReadPtr(d, 0x20)) return NULL;
     return d;
 }
 static void fe_dump(void) {
     static int last_idx = -1; static BYTE *last_d; static DWORD last_t;
     static int ls = -99, li = -99; static void *lp = (void *)1;
-    int st = *(volatile int *)0x4d0800, ii = *(volatile int *)0x63972c;
-    void *pp = (ii >= 0 && ii <= 64) ? *(void **)(0x639324 + 36 * ii) : NULL;
-    if (st != ls || ii != li || pp != lp) { ls = st; li = ii; lp = pp; logf_("frontend: estado %d menu %d descritor %p ocupado %d", st, ii, pp, *(volatile int *)0x639730); }
+    int st = *(volatile int *)GA(0x4d0800), ii = *(volatile int *)GA(0x63972c);
+    void *pp = (ii >= 0 && ii <= 64) ? *(void **)(GA(0x639324) + 36 * ii) : NULL;
+    if (st != ls || ii != li || pp != lp) { ls = st; li = ii; lp = pp; logf_("frontend: estado %d menu %d descritor %p ocupado %d", st, ii, pp, *(volatile int *)GA(0x639730)); }
     BYTE *d = fe_menu();
-    int idx = *(volatile int *)0x63972c;
+    int idx = *(volatile int *)GA(0x63972c);
     if (!d) { last_d = NULL; return; }
     if (d == last_d && idx == last_idx && GetTickCount() - last_t < 3000) return;
     if (d == last_d && idx == last_idx) { last_t = GetTickCount(); return; }
     last_d = d; last_idx = idx; last_t = GetTickCount();
     for (int pn = 0; d && pn < 8 && !IsBadReadPtr(d, 0x20); pn++, d = *(BYTE **)(d + 0x18)) {
-    logf_("menu %d painel %d: descritor %p n=%d itens %p hover %p ocupado=%d", idx, pn, (void *)d, *(int *)(d + 4), *(void **)(d + 8), *(void **)(d + 0x10), *(volatile int *)0x639730);
+    logf_("menu %d painel %d: descritor %p n=%d itens %p hover %p ocupado=%d", idx, pn, (void *)d, *(int *)(d + 4), *(void **)(d + 8), *(void **)(d + 0x10), *(volatile int *)GA(0x639730));
     BYTE *it = *(BYTE **)(d + 8);
     for (int k = 0; it && k < 64 && !IsBadReadPtr(it, 0x118); k++, it = *(BYTE **)(it + 0x110)) {
         if (*(int *)(it + 0x6c) == 7) {
@@ -5777,7 +5810,7 @@ static int fe_collect(BYTE *d, FEITEM *o, int max) {
             int ty = *(int *)(it + 0x6c), x = *(int *)(it + 0x70), y = *(int *)(it + 0x74), w = *(int *)(it + 0x78), h = *(int *)(it + 0x7c);
             if (!*(int *)(it + 0xac) || w <= 0 || h <= 0 || x < 0 || y < 0 || x >= 640 || y >= 480) continue;
             if (ty == 7) {                                  // lista: uma entrada por linha visível (22 pixels)
-                int cnt = *(volatile int *)0x4d226c, top = *(int *)(it + 0xec);
+                int cnt = *(volatile int *)GA(0x4d226c), top = *(int *)(it + 0xec);
                 if (top < 0) top = 0;
                 for (int r = 0; top + r < cnt && (r + 1) * 22 <= h && n < max; r++)
                     o[n++] = (FEITEM){ it, top + r, x + 10, y + r * 22, w - 20, 22 };
@@ -6033,7 +6066,7 @@ static BYTE *l16_list_at(const RECT *rc) {
 static void l16_capture(HDC d, LPCSTR t, int n, const RECT *rc) {
     if (!t || g_l16_state < 0 || !l16_load()) return;
     BYTE *it = l16_list_at(rc); if (!it) return;
-    int y = *(int *)(it + 0x74), top = *(int *)(it + 0xec), cnt = *(volatile int *)0x4d226c;
+    int y = *(int *)(it + 0x74), top = *(int *)(it + 0xec), cnt = *(volatile int *)GA(0x4d226c);
     if (top < 0) top = 0;
     (void)d;
     l16_rows_set(&g_l16_rows, top, cnt, (rc->top - y) / 22, t, n);
@@ -6063,7 +6096,7 @@ static int l16_scan(void) {                           // a tela de carregar est�
     L16_SET(g_l16_lst, its[lst]);
 #undef L16_SET
     g_l16_top = *(int *)(its[lst] + 0xec); if (g_l16_top < 0) g_l16_top = 0;
-    g_l16_count = *(volatile int *)0x4d226c;
+    g_l16_count = *(volatile int *)GA(0x4d226c);
     g_l16_vis = g_l16_lst.h / 22;
     if (g_l16_vis > g_l16.row_n) {                     // a lista do jogo mostra mais linhas que o painel: tela normal
         static int nl; if (!nl++) logf_("tela de carregar 16:9: a lista do jogo tem %d linhas e o pacote %d: desenho normal (gere o pacote de novo)", g_l16_vis, g_l16.row_n);
@@ -6500,7 +6533,7 @@ static int v16_row_state(int k) {                       // estado da linha k da 
     int vis = k < V16_GAME_RES ? g_v16_vis[k] : 1, chk = 0;
     if (k < V16_GAME_RES) chk = g_v16_chk[k];
     else for (int r = 0; r < V16_GAME_RES; r++) chk |= g_v16_chk[r];   // uma do jogo marcada: a do monitor não
-    return v16_res_state(k, vis, chk, *(volatile WORD *)0x639f90, *(volatile WORD *)0x639f92, nw, nh);
+    return v16_res_state(k, vis, chk, *(volatile WORD *)GA(0x639f90), *(volatile WORD *)GA(0x639f92), nw, nh);
 }
 static int v16_scan(void) {                           // a tela de Vídeo está na tela? (itens, marcações, realce)
     if (g_gl_on || !g_hwnd || !v16_load()) return 0;
@@ -6688,8 +6721,8 @@ static void v16_click(int x, int y) {
     M16_FIT f = m16_fit(g_v16.w, g_v16.h, g_winw, g_winh); int k = -1;
     if (v16_hit(&g_v16, f, x, y, &k) != V16_RES_ROW || k != V16_GAME_RES || v16_row_state(k) < 0) return;
     int nw, nh; v16_nat(&nw, &nh);
-    if (*(volatile DWORD *)0x639f80 != 0x14) { logf_("video16x9: config.pc com versao inesperada, resolucao nao alterada"); return; }
-    volatile WORD *res = (volatile WORD *)0x639f90;
+    if (*(volatile DWORD *)GA(0x639f80) != 0x14) { logf_("video16x9: config.pc com versao inesperada, resolucao nao alterada"); return; }
+    volatile WORD *res = (volatile WORD *)GA(0x639f90);
     int was_w = res[0], was_h = res[1], unchecked = 0;
     res[0] = (WORD)nw; res[1] = (WORD)nh;
     for (int r = 0; r < V16_GAME_RES; r++) {
@@ -6785,7 +6818,7 @@ static int c16_load(void) {
 }
 static int c16_scan(void) {                           // uma das telas de Controles está na tela? (itens, menu, realce)
     if (g_gl_on || !g_hwnd || !c16_load()) return 0;
-    int menu = *(volatile int *)0x63972c;
+    int menu = *(volatile int *)GA(0x63972c);
     if (!c16_menu(&g_c16k, menu)) { g_c16_mouse = -1; return 0; }   // fora dos Controles: nada de antes vale na volta
     BYTE *d = fe_menu(); if (!d) return 0;
     int n = 0;
@@ -7028,7 +7061,7 @@ static void fe_pad(void) {
     if (now - last < 10) return;
     last = now;
     BYTE *d = fe_menu();
-    if (!d || *(volatile int *)0x639730 || !g_hwnd || !game_has_focus()) { prev = 0xffff; dir_prev = 0; padcur_apply(padcur_leave(&g_padcur)); return; }
+    if (!d || *(volatile int *)GA(0x639730) || !g_hwnd || !game_has_focus()) { prev = 0xffff; dir_prev = 0; padcur_apply(padcur_leave(&g_padcur)); return; }
     if (!x_GetState) { static int tried; if (tried) return; tried = 1; init_xinput(); if (!x_GetState) return; }
     XSTATE st; int got = -1;
     for (DWORD i = 0; i < 4 && got < 0; i++) if (x_GetState(i, &st) == 0) got = (int)i;
@@ -7175,8 +7208,8 @@ static volatile LONG g_alloc_patched;   // 1 = alocador lendo g_node_count; -1 =
 static BYTE *g_node_pool;               // pool maior do mod (32767 nós de 0x78 bytes)
 static void diag_nodes(int *used, int *total, DWORD *base_out) {
     *used = -1; *total = 0; *base_out = 0;
-    DWORD base = *(volatile DWORD *)0x4d28c4;   // durante o carregamento a base volta a ser a da fase: aí vale a word do jogo
-    short cnt = g_alloc_patched > 0 && base == (DWORD)(ULONG_PTR)g_node_pool ? g_node_count : *(volatile short *)0x4d28c8;
+    DWORD base = *(volatile DWORD *)GA(0x4d28c4);   // durante o carregamento a base volta a ser a da fase: aí vale a word do jogo
+    short cnt = g_alloc_patched > 0 && base == (DWORD)(ULONG_PTR)g_node_pool ? g_node_count : *(volatile short *)GA(0x4d28c8);
     if (cnt <= 0 || !base) return;
     MEMORY_BASIC_INFORMATION mi;
     if (!VirtualQuery((LPCVOID)(uintptr_t)base, &mi, sizeof mi) || mi.State != MEM_COMMIT
@@ -7322,7 +7355,7 @@ static void *detour(DWORD va, const BYTE *expect, int n, void *hook, const char 
 typedef void (__cdecl *PFN_LoadCfg)(void);
 static PFN_LoadCfg r_LoadCfg;
 static void apply_config_mem(void) {
-    BYTE *c = (BYTE *)0x639f80;
+    BYTE *c = (BYTE *)GA(0x639f80);
     if (*(DWORD *)c != 0x14) { logf_("config.pc: versao %lu inesperada, nada alterado", *(DWORD *)c); return; }
     int *renderer = (int *)(c + 0x04);             // 2 = OpenGL padrão do sistema (4/5 = a última tentativa falhou; 0 e 1 = os
                                                    // outros drivers OpenGL da lista do jogo, 3dfx e SGI por software: o exe não tem Direct3D)
@@ -7349,7 +7382,7 @@ static void __cdecl h_AdjPal(BYTE *pal) {
     if (!orig) return;
     // canal que passou de 255 na conta do jogo e "deu a volta" vira 255 (ver ca_fix_wrap): era a pele manchada da
     // Vovó e do Piu-Piu com o Brilho alto
-    double hue = *(volatile double *)0x63a050, sat = *(volatile double *)0x63a058, val = *(volatile double *)0x63a060;
+    double hue = *(volatile double *)GA(0x63a050), sat = *(volatile double *)GA(0x63a058), val = *(volatile double *)GA(0x63a060);
     int wraps = 0;
     for (int i = 0; i < n; i++) wraps += ca_fix_wrap((const unsigned char *)&orig[i], (unsigned char *)&e[i], hue, sat, val);
     static int nw; if (wraps && nw++ < 10) logf_("paleta de %d cores: %d canais estourados pelo ajuste de cor do jogo, corrigidos (matiz %.0f, saturacao %.2f, brilho %.2f)", n, wraps, hue, sat, val);
@@ -7477,19 +7510,19 @@ static void __cdecl h_SetScreen(int w, int h, int bw, int bh) {
         bw &= 0xffff; bh &= 0xffff;
         r_SetScreen(w43, h, bw, bh);
         int hw = w / 2;
-        *(WORD *)0x639ec4 = (WORD)w;
-        *(WORD *)0x639ec8 = (WORD)hw;
-        *(float *)0x63c054 = (float)-hw;
-        *(float *)0x63bf90 = (float)(hw - 1);
-        *(int *)0x63c050 = -hw;
-        *(int *)0x63bf8c = hw - 1;
-        *(int *)0x639f64 = hw;
-        *(WORD *)0x639ed0 = (WORD)((bw * w + w43 / 2) / w43);   // caminho 2D que usa largura/base: mesma escala sx
-        ((PFN_SetClip)0x409760)(0, 0x7fff, w, h);
+        *(WORD *)GA(0x639ec4) = (WORD)w;
+        *(WORD *)GA(0x639ec8) = (WORD)hw;
+        *(float *)GA(0x63c054) = (float)-hw;
+        *(float *)GA(0x63bf90) = (float)(hw - 1);
+        *(int *)GA(0x63c050) = -hw;
+        *(int *)GA(0x63bf8c) = hw - 1;
+        *(int *)GA(0x639f64) = hw;
+        *(WORD *)GA(0x639ed0) = (WORD)((bw * w + w43 / 2) / w43);   // caminho 2D que usa largura/base: mesma escala sx
+        ((PFN_SetClip)GA(0x409760))(0, 0x7fff, w, h);
         g_ws_on = 1;
         g_kx = (LONG)((long long)4096 * w43 / w);
         g_hud_w = (DWORD)w43;
-        logf_("widescreen: tela %dx%d com escalas de %dx%d (base %dx%d), sx %.3f sy %.3f", w, h, w43, h, bw, bh, *(float *)0x639ef0, *(float *)0x639ef4);
+        logf_("widescreen: tela %dx%d com escalas de %dx%d (base %dx%d), sx %.3f sy %.3f", w, h, w43, h, bw, bh, *(float *)GA(0x639ef0), *(float *)GA(0x639ef4));
     } else {
         r_SetScreen(w, h, bw, bh);
         g_ws_on = 0;
@@ -7501,8 +7534,8 @@ static void __cdecl h_SetScreen(int w, int h, int bw, int bh) {
 static void patch_dword(DWORD va, DWORD expect, DWORD val, const char *name);
 static void install_widescreen(void) {
     static const BYTE expect[] = { 0x8b, 0x4c, 0x24, 0x04, 0x8b, 0x44, 0x24, 0x0c };
-    BYTE *site = (BYTE *)0x405ef0;
-    if (memcmp(site, expect, sizeof expect)) { logf_("widescreen: bytes inesperados em 0x405ef0, desligado"); return; }
+    BYTE *site = (BYTE *)GA(0x405ef0);
+    if (!code_eq(0x405ef0, expect, sizeof expect)) { logf_("widescreen: bytes inesperados em 0x405ef0, desligado"); return; }
     BYTE *tr = VirtualAlloc(NULL, 32, MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READWRITE);
     if (!tr) return;
     memcpy(tr, site, 8);
@@ -7513,8 +7546,8 @@ static void install_widescreen(void) {
     VirtualProtect(site, 5, old, &old);
     FlushInstructionCache(GetCurrentProcess(), site, 5);
     logf_("widescreen: gancho em 0x405ef0 instalado");
-    patch_dword(0x404dda, 0x639ec4, (DWORD)&g_hud_w, "HUD 3D");   // mov ecx, [0x639ec4] -> mov ecx, [g_hud_w]
-    if (*(DWORD *)0x404dda == (DWORD)&g_hud_w) logf_("HUD 3D: icones alinhados ao 4:3 central");
+    patch_dword(0x404dda, GA(0x639ec4), (DWORD)&g_hud_w, "HUD 3D");   // mov ecx, [0x639ec4] -> mov ecx, [g_hud_w]
+    if (*(DWORD *)GA(0x404dda) == (DWORD)&g_hud_w) logf_("HUD 3D: icones alinhados ao 4:3 central");
 }
 
 
@@ -7545,8 +7578,8 @@ static void __cdecl h_SetCut(int a, int b) {
 
 // desvio genérico: copia n bytes (instruções inteiras, sem endereços relativos) para um trampolim
 static void *detour(DWORD va, const BYTE *expect, int n, void *hook, const char *name) {
-    BYTE *site = (BYTE *)va;
-    if (memcmp(site, expect, n)) { logf_("%s: bytes inesperados em %08lx, desligado", name, va); return NULL; }
+    if (!code_eq(va, expect, n)) { logf_("%s: bytes inesperados em %08lx, desligado", name, va); return NULL; }
+    BYTE *site = (BYTE *)GA(va);
     BYTE *tr = VirtualAlloc(NULL, 32, MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READWRITE);
     if (!tr) return NULL;
     memcpy(tr, site, n);
@@ -7558,9 +7591,9 @@ static void *detour(DWORD va, const BYTE *expect, int n, void *hook, const char 
     logf_("%s: gancho em %08lx", name, va);
     return tr;
 }
-static void patch_dword(DWORD va, DWORD expect, DWORD val, const char *name) {
-    DWORD *p = (DWORD *)va;
-    if (*p != expect) { logf_("%s: valor inesperado em %08lx", name, va); return; }
+static void patch_dword(DWORD va, DWORD expect, DWORD val, const char *name) {   // expect: valor (endereço do jogo: GA)
+    DWORD *p = (DWORD *)GA(va);
+    if (!p || *p != expect) { logf_("%s: valor inesperado em %08lx", name, va); return; }
     DWORD old; VirtualProtect(p, 4, PAGE_EXECUTE_READWRITE, &old);
     *p = val;
     VirtualProtect(p, 4, old, &old);
@@ -7615,7 +7648,7 @@ static BYTE *stub_mem(int n) { return VirtualAlloc(NULL, n, MEM_COMMIT | MEM_RES
 static int put_jmp(BYTE *at, void *to) { at[0] = 0xE9; *(DWORD *)(at + 1) = (DWORD)to - (DWORD)(at + 5); return 5; }
 static int put_jcc(BYTE *at, BYTE cc, void *to) { at[0] = 0x0F; at[1] = cc; *(DWORD *)(at + 2) = (DWORD)to - (DWORD)(at + 6); return 6; }
 static void write_site(DWORD va, const BYTE *expect, int n, void *stub, const char *name) {
-    BYTE *site = (BYTE *)va;
+    BYTE *site = (BYTE *)GA(va);
     DWORD old; VirtualProtect(site, n, PAGE_EXECUTE_READWRITE, &old);
     put_jmp(site, stub);
     for (int i = 5; i < n; i++) site[i] = 0x90;
@@ -7637,7 +7670,7 @@ static void install_object_hooks(void) {
     g_kr = cfg.actor_dist * 256 / 100;
     // alcance: 0x45f36b  mov ecx,[esi] / cmp ecx,eax / jbe 0x45f381   (fora: 0x45f371)
     static const BYTE e1[] = { 0x8b, 0x0e, 0x3b, 0xc8, 0x76, 0x10 };
-    if (!memcmp((void *)0x45f36b, e1, sizeof e1)) {
+    if (code_eq(0x45f36b, e1, sizeof e1)) {
         BYTE *st = stub_mem(64), *p = st;
         *p++ = 0x51; *p++ = 0x52;                                         // push ecx / push edx
         *p++ = 0x50;                                                      // push eax (alcance do objeto)
@@ -7648,8 +7681,8 @@ static void install_object_hooks(void) {
         *p++ = 0x5a; *p++ = 0x59;                                         // pop edx / pop ecx
         *p++ = 0x8b; *p++ = 0x0e;                                         // mov ecx, [esi]
         *p++ = 0x3b; *p++ = 0xc8;                                         // cmp ecx, eax
-        p += put_jcc(p, 0x86, (void *)0x45f381);                         // jbe dentro
-        p += put_jmp(p, (void *)0x45f371);                               // fora
+        p += put_jcc(p, 0x86, (void *)GA(0x45f381));                         // jbe dentro
+        p += put_jmp(p, (void *)GA(0x45f371));                               // fora
         write_site(0x45f36b, e1, sizeof e1, st, "alcance dos objetos");
         logf_("alcance dos objetos: %d%%", cfg.actor_dist);
     } else logf_("alcance dos objetos: bytes inesperados, desligado");
@@ -7660,28 +7693,28 @@ static void install_object_hooks(void) {
     static const BYTE f2[] = { 0x66, 0x8b, 0x36, 0x03, 0xd1 };
     // bloco 3: 0x45fa7f  mov ecx,[edi] / add esp,0x30          -> volta em 0x45fa84
     static const BYTE f3[] = { 0x8b, 0x0f, 0x83, 0xc4, 0x30 };
-    if (!memcmp((void *)0x45f6db, f1, sizeof f1) && !memcmp((void *)0x45f8ea, f2, sizeof f2) && !memcmp((void *)0x45fa7f, f3, sizeof f3)) {
+    if (code_eq(0x45f6db, f1, sizeof f1) && code_eq(0x45f8ea, f2, sizeof f2) && code_eq(0x45fa7f, f3, sizeof f3)) {
         BYTE *st, *p;
         st = stub_mem(64); p = st;
         *p++ = 0x0f; *p++ = 0xbf; *p++ = 0x36;                            // movsx esi, word [esi]
         *p++ = 0x0f; *p++ = 0xaf; *p++ = 0x35; *(DWORD *)p = (DWORD)&g_kx; p += 4;   // imul esi, [g_kx]
         *p++ = 0xc1; *p++ = 0xfe; *p++ = 0x0c;                            // sar esi, 12
         *p++ = 0x66; *p++ = 0x85; *p++ = 0xf6;                            // test si, si
-        p += put_jmp(p, (void *)0x45f6e1);
+        p += put_jmp(p, (void *)GA(0x45f6e1));
         write_site(0x45f6db, f1, sizeof f1, st, "frustum 1");
         st = stub_mem(64); p = st;
         *p++ = 0x0f; *p++ = 0xbf; *p++ = 0x36;                            // movsx esi, word [esi]
         *p++ = 0x0f; *p++ = 0xaf; *p++ = 0x35; *(DWORD *)p = (DWORD)&g_kx; p += 4;   // imul esi, [g_kx]
         *p++ = 0xc1; *p++ = 0xfe; *p++ = 0x0c;                            // sar esi, 12
         *p++ = 0x03; *p++ = 0xd1;                                         // add edx, ecx
-        p += put_jmp(p, (void *)0x45f8ef);
+        p += put_jmp(p, (void *)GA(0x45f8ef));
         write_site(0x45f8ea, f2, sizeof f2, st, "frustum 2");
         st = stub_mem(64); p = st;
         *p++ = 0x8b; *p++ = 0x0f;                                         // mov ecx, [edi]
         *p++ = 0x0f; *p++ = 0xaf; *p++ = 0x0d; *(DWORD *)p = (DWORD)&g_kx; p += 4;   // imul ecx, [g_kx]
         *p++ = 0xc1; *p++ = 0xf9; *p++ = 0x0c;                            // sar ecx, 12
         *p++ = 0x83; *p++ = 0xc4; *p++ = 0x30;                            // add esp, 0x30
-        p += put_jmp(p, (void *)0x45fa84);
+        p += put_jmp(p, (void *)GA(0x45fa84));
         write_site(0x45fa7f, f3, sizeof f3, st, "frustum 3");
     } else logf_("frustum dos objetos: bytes inesperados, desligado");
 
@@ -7690,7 +7723,7 @@ static void install_object_hooks(void) {
     g_klod = cfg.lod_dist * 256 / 100;
     static const BYTE l1[] = { 0x33, 0xc0, 0x8a, 0xa3, 0x21, 0x01, 0x00, 0x00 };   // xor eax,eax / mov ah,[ebx+0x121]
     if (cfg.lod_dist == 100) logf_("LOD dos modelos: original");
-    else if (!memcmp((void *)0x45f3f2, l1, sizeof l1)) {
+    else if (code_eq(0x45f3f2, l1, sizeof l1)) {
         BYTE *st = stub_mem(64), *p = st;
         *p++ = 0x51; *p++ = 0x52;                                          // push ecx / push edx
         *p++ = 0x8b; *p++ = 0x06;                                          // mov eax, [esi]
@@ -7700,7 +7733,7 @@ static void install_object_hooks(void) {
         *p++ = 0x89; *p++ = 0x06;                                          // mov [esi], eax
         *p++ = 0x5a; *p++ = 0x59;                                          // pop edx / pop ecx
         memcpy(p, l1, sizeof l1); p += sizeof l1;                         // instruções originais
-        p += put_jmp(p, (void *)0x45f3fa);
+        p += put_jmp(p, (void *)GA(0x45f3fa));
         write_site(0x45f3f2, l1, sizeof l1, st, "LOD dos modelos");
         logf_("LOD dos modelos: %d%%", cfg.lod_dist);
     } else logf_("LOD dos modelos: bytes inesperados, desligado");
@@ -7713,7 +7746,7 @@ static void install_object_hooks(void) {
 // do Xbox: um byte de ícone da fonte (button_prompts=2, ícones redesenhados) ou o nome ("A", "LB"...).
 static volatile BYTE g_kn_icon;  // a última chamada devolveu um ícone (o texto sai sem aspas)
 static int btn_for_scancode(int sc) {
-    const DWORD *keys = (const DWORD *)(0x639f80 + 0x4c);     // teclas atuais do jogador 1 (config.pc na memória)
+    const DWORD *keys = (const DWORD *)(GA(0x639f80) + 0x4c);     // teclas atuais do jogador 1 (config.pc na memória)
     int a = cfg.swap_ab ? BTN_B : BTN_A, b = cfg.swap_ab ? BTN_A : BTN_B;
     if (sc == (int)keys[K_JUMP]) return a;
     if (sc == (int)keys[K_KICK]) return BTN_X;
@@ -7740,7 +7773,7 @@ static int __cdecl kn_text(int sc, char *buf) {
         }
     }
     g_kn_icon = 0;
-    return ((PFN_KeyName)0x40fbe0)(sc, buf);
+    return ((PFN_KeyName)GA(0x40fbe0))(sc, buf);
 }
 // ---- menus "nome ... valor" centrados (Configuração > Som etc.): os x dos textos do jogo são trocados na memória,
 // antes de a função de texto lê-los, pelo original + o deslocamento medido no quadro anterior (menu_center.c)
@@ -7767,8 +7800,8 @@ static void mc_text(BYTE *s) {
         o += l;
     }
     if (!len || IsBadReadPtr(s, len)) return;
-    float sc = *(volatile float *)0x639efc; if (!(sc > 0.25f && sc < 4)) sc = 1;
-    MC_RUN r[24]; int n = mc_scan(s, len, (const BYTE *)0x4cf370, sc, r, 24);
+    float sc = *(volatile float *)GA(0x639efc); if (!(sc > 0.25f && sc < 4)) sc = 1;
+    MC_RUN r[24]; int n = mc_scan(s, len, (const BYTE *)GA(0x4cf370), sc, r, 24);
     for (int k = 0; k < n; k++) {
         if (r[k].align != MC_LEFT && r[k].align != MC_RIGHT) continue;
         BYTE *p = s + r[k].xoff; int i = mc_orig(p);
@@ -7804,7 +7837,7 @@ static void __cdecl txt_hook(const DWORD *sp) {
 // igual ao original. Só o carregador (0x436448) grava a base, sempre seguido deste gancho; os nós são liberados pelo
 // próprio ponteiro. Com nós sobrando, nada muda no jogo: a diferença só existe quando o original travaria.
 static void __cdecl node_pool_swap(void) {
-    short cnt = *(volatile short *)0x4d28c8;
+    short cnt = *(volatile short *)GA(0x4d28c8);
     int want = nodepool_target(cnt);
     if (want <= cnt) {                      // sem pool maior: o alocador (se já aponta para cá) usa a quantidade da fase
         if (g_alloc_patched > 0) g_node_count = cnt;
@@ -7816,10 +7849,10 @@ static void __cdecl node_pool_swap(void) {
     }
     nodepool_init(g_node_pool, want, NODEPOOL_STRIDE);
     g_node_count = (short)want;
-    *(volatile DWORD *)0x4d28c4 = (DWORD)(ULONG_PTR)g_node_pool;   // ainda com o alocador original: lê 0x4d28c8
+    *(volatile DWORD *)GA(0x4d28c4) = (DWORD)(ULONG_PTR)g_node_pool;   // ainda com o alocador original: lê 0x4d28c8
     if (!g_alloc_patched) {                 // 1ª fase: o alocador passa a ler g_node_count (mesma instrução, outro endereço)
-        BYTE *a = (BYTE *)0x460970, ins[7]; DWORD old;
-        nodepool_movsx_edx(ins, 0x4d28c8);
+        BYTE *a = (BYTE *)GA(0x460970), ins[7]; DWORD old;
+        nodepool_movsx_edx(ins, GA(0x4d28c8));
         if (memcmp(a, ins, 7)) { logf_("nos do jogo: bytes inesperados em 0x460970, pool da fase sem mudar"); g_alloc_patched = -1; return; }
         if (!VirtualProtect(a, 7, PAGE_EXECUTE_READWRITE, &old)) { logf_("nos do jogo: sem permissao em 0x460970, pool da fase sem mudar"); g_alloc_patched = -1; return; }
         nodepool_movsx_edx(ins, (uint32_t)(ULONG_PTR)&g_node_count);
@@ -7834,20 +7867,20 @@ static void __cdecl node_pool_swap(void) {
 static void install_node_pool(void) {
     static const BYTE e0[] = { 0xe8, 0x97, 0xa2, 0x02, 0x00,                 // 0x4365e4: call 0x460880 (prepara o pool)
                                0x0f, 0xbf, 0x05, 0x70, 0x54, 0x4d, 0x00 };    // 0x4365e9: movsx eax, word [0x4d5470]
-    if (memcmp((void *)0x4365e4, e0, sizeof e0)) { logf_("nos do jogo: bytes inesperados em 0x4365e4, pool da fase sem mudar"); return; }
+    if (!code_eq(0x4365e4, e0, sizeof e0)) { logf_("nos do jogo: bytes inesperados em 0x4365e4, pool da fase sem mudar"); return; }
     BYTE *s0 = stub_mem(64), *q = s0;
     if (!s0) { logf_("nos do jogo: sem memoria para o gancho, pool da fase sem mudar"); return; }
     *q++ = 0x60;                                                              // pushad
     *q++ = 0xe8; *(DWORD *)q = (DWORD)node_pool_swap - (DWORD)(q + 4); q += 4;   // call node_pool_swap
     *q++ = 0x61;                                                              // popad
     memcpy(q, e0 + 5, 7); q += 7;                                             // movsx eax, word [0x4d5470]
-    put_jmp(q, (void *)0x4365f0);
+    put_jmp(q, (void *)GA(0x4365f0));
     write_site(0x4365e9, e0 + 5, 7, s0, "nos do jogo (pool maior)");
 }
 static void install_text_hook(void) {
     if (!cfg.center_menus) return;
     static const BYTE e0[] = { 0x81, 0xec, 0xcc, 0x00, 0x00, 0x00 };   // 0x466ce0: sub esp, 0xcc (função de texto)
-    if (memcmp((void *)0x466ce0, e0, sizeof e0)) { logf_("texto: bytes inesperados em 0x466ce0, menus sem centralizar"); return; }
+    if (!code_eq(0x466ce0, e0, sizeof e0)) { logf_("texto: bytes inesperados em 0x466ce0, menus sem centralizar"); return; }
     BYTE *s0 = stub_mem(64), *q = s0;
     *q++ = 0x60;                                                          // pushad
     *q++ = 0x8d; *q++ = 0x44; *q++ = 0x24; *q++ = 0x20;                   // lea eax, [esp+0x20] (esp original)
@@ -7855,34 +7888,34 @@ static void install_text_hook(void) {
     *q++ = 0xe8; *(DWORD *)q = (DWORD)txt_hook - (DWORD)(q + 4); q += 4;  // call txt_hook
     *q++ = 0x83; *q++ = 0xc4; *q++ = 0x04; *q++ = 0x61;                   // add esp, 4 / popad
     memcpy(q, e0, sizeof e0); q += sizeof e0;
-    put_jmp(q, (void *)0x466ce6);
+    put_jmp(q, (void *)GA(0x466ce6));
     write_site(0x466ce0, e0, sizeof e0, s0, "texto do jogo");
 }
 static void install_pad_prompts(void) {
     if (!cfg.xinput || !cfg.pad_prompts) return;
-    BYTE *call = (BYTE *)0x467667;
+    BYTE *call = (BYTE *)GA(0x467667);
     static const BYTE e1[] = { 0xe8, 0x74, 0x85, 0xfa, 0xff };      // call 0x40fbe0
     static const BYTE e2[] = { 0x68, 0xe1, 0x5f, 0x4d, 0x00 };      // push 0x4d5fe1 (antes de minúsculas e aspas)
-    if (memcmp(call, e1, 5) || memcmp((void *)0x46766c, e2, 5)) { logf_("dicas de botao: bytes inesperados, desligado"); return; }
+    if (!code_eq(0x467667, e1, 5) || !code_eq(0x46766c, e2, 5)) { logf_("dicas de botao: bytes inesperados, desligado"); return; }
     DWORD old; VirtualProtect(call, 10, PAGE_EXECUTE_READWRITE, &old);
     *(DWORD *)(call + 1) = (DWORD)kn_text - (DWORD)(call + 5);
     // ícone: sem aspas nem minúsculas
     BYTE *st = stub_mem(64), *p = st;
     *p++ = 0x80; *p++ = 0x3d; *(DWORD *)p = (DWORD)&g_kn_icon; p += 4; *p++ = 0x00;   // cmp byte [g_kn_icon], 0
     BYTE *jb = p; *p++ = 0x74; *p++ = 0;                                      // je normal
-    *p++ = 0xa0; *(DWORD *)p = 0x4d5fe1; p += 4;                               // mov al, [0x4d5fe1]
-    *p++ = 0xa2; *(DWORD *)p = 0x4d5fe0; p += 4;                               // mov [0x4d5fe0], al
-    *p++ = 0xc6; *p++ = 0x05; *(DWORD *)p = 0x4d5fe1; p += 4; *p++ = 0;       // mov byte [0x4d5fe1], 0
+    *p++ = 0xa0; *(DWORD *)p = GA(0x4d5fe1); p += 4;                               // mov al, [0x4d5fe1]
+    *p++ = 0xa2; *(DWORD *)p = GA(0x4d5fe0); p += 4;                               // mov [0x4d5fe0], al
+    *p++ = 0xc6; *p++ = 0x05; *(DWORD *)p = GA(0x4d5fe1); p += 4; *p++ = 0;       // mov byte [0x4d5fe1], 0
     *p++ = 0x83; *p++ = 0xc4; *p++ = 0x08;                                    // add esp, 8 (args do 0x40fbe0)
-    p += put_jmp(p, (void *)0x46769c);
+    p += put_jmp(p, (void *)GA(0x46769c));
     jb[1] = (BYTE)(p - (jb + 2));
-    *p++ = 0x68; *(DWORD *)p = 0x4d5fe1; p += 4;                               // push 0x4d5fe1 (original)
-    p += put_jmp(p, (void *)0x467671);
-    put_jmp((BYTE *)0x46766c, st);
+    *p++ = 0x68; *(DWORD *)p = GA(0x4d5fe1); p += 4;                               // push 0x4d5fe1 (original)
+    p += put_jmp(p, (void *)GA(0x467671));
+    put_jmp((BYTE *)GA(0x46766c), st);
     VirtualProtect(call, 10, old, &old);
     FlushInstructionCache(GetCurrentProcess(), call, 10);
     if (cfg.pad_prompts == 2) {                         // o "START" do PS1 (0x0b) vira o ícone redondo do View: avanço de ícone
-        BYTE *adv = (BYTE *)0x4cf370 + pad_icon_char(BTN_BACK);
+        BYTE *adv = (BYTE *)GA(0x4cf370) + pad_icon_char(BTN_BACK);
         if (*adv == 50) { DWORD o2; VirtualProtect(adv, 1, PAGE_READWRITE, &o2); *adv = (BYTE)pad_icon_advance(BTN_BACK); VirtualProtect(adv, 1, o2, &o2); }
         else logf_("dicas de botao: avanco do BACK inesperado (%d), mantido", *adv);
     }
@@ -7905,7 +7938,7 @@ static void install_wide_i(void) {
     size_t n = fread(b, 1, sizeof b - 1, f); fclose(f); b[n] = 0;
     int extra = glyph_i_extra(b);
     if (!extra) { logf_("I largo: i_largo.txt com valor inesperado, avanco do I mantido"); return; }
-    unsigned char *adv = (unsigned char *)0x4cf370;
+    unsigned char *adv = (unsigned char *)GA(0x4cf370);
     DWORD old;
     if (!VirtualProtect(adv, 256, PAGE_READWRITE, &old)) { logf_("I largo: tabela de avanco sem acesso, mantida"); return; }
     int r = glyph_widen_i(adv, extra);
@@ -7933,10 +7966,10 @@ static void debug_keys(void) {
     int d3 = (GetAsyncKeyState(VK_F3) & 0x8000) != 0;
     if (d3 && !prev3 && (GetAsyncKeyState(VK_CONTROL) & 0x8000) && (GetAsyncKeyState(VK_SHIFT) & 0x8000)) {
         // Ctrl+Shift+F3: barras mostradas pela metade (só a largura do desenho; a vida não muda e a barra volta sozinha)
-        *(volatile short *)0x4CF1AA = 40; *(volatile short *)0x4CF1BA = 40;
+        *(volatile short *)GA(0x4CF1AA) = 40; *(volatile short *)GA(0x4CF1BA) = 40;
         logf_("Ctrl+Shift+F3: barras mostradas em 40 de 80 (conferir o corte)");
     } else if (d3 && !prev3 && (GetAsyncKeyState(VK_CONTROL) & 0x8000)) {   // Ctrl+F3: HUD preso na tela (conferir o HUD sem pausar)
-        volatile unsigned char *v4 = (volatile unsigned char *)0x4D28E4;   // variável 4 do script, bit 0 = manter o HUD
+        volatile unsigned char *v4 = (volatile unsigned char *)GA(0x4D28E4);   // variável 4 do script, bit 0 = manter o HUD
         *v4 ^= 1;
         logf_("Ctrl+F3: HUD %s", (*v4 & 1) ? "PRESO na tela" : "normal");
     } else if (d3 && !prev3 && g_rec_on) { g_extra_off = !g_extra_off; logf_("F3: quadros extras %s", g_extra_off ? "DESLIGADOS" : "ligados"); }
