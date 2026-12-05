@@ -1,5 +1,7 @@
 # BBLIT2 Fix — Pernalonga e Taz: O Furacão do Tempo
 
+[English](README.en.md)
+
 Criei este projeto inicialmente para mim mesmo, por gostar muito de **Pernalonga e Taz: O Furacão do Tempo** (*Bugs Bunny & Taz: Time Busters*, Infogrames, 2000/2001), e decidi disponibilizá-lo para ajudar outras pessoas a rodarem a versão de PC sem problemas no Windows 10 e 11.
 
 ## Como funciona
@@ -12,7 +14,7 @@ A solução consiste em apenas dois arquivos: `dinput.dll` e `bblit2fix.ini`. Ne
 2. Extraia os arquivos `dinput.dll` e `bblit2fix.ini` para a pasta `bin` do jogo, a mesma onde fica o executável (`bblit2.exe`).
 3. Ajuste as opções no `bblit2fix.ini`, se desejar, e inicie o jogo normalmente.
 
-Funciona com a versão brasileira do jogo: veja os [requisitos](#requisitos) e a [instalação detalhada](#instalação).
+Funciona com a versão brasileira e com a internacional (6 idiomas) do jogo: veja os [requisitos](#requisitos) e a [instalação detalhada](#instalação). Instruções em inglês: [README.en.md](README.en.md).
 
 ## Sobre o projeto
 
@@ -88,7 +90,8 @@ Resumo em imagens: [`docs/comparacao_v010.png`](docs/comparacao_v010.png) e [`do
 | Back | Menu anterior (F4) |
 
 **Outros**
-- **Idioma detectado pelo CD**: a versão brasileira só tem as falas em `SPEECH\05`; se o registro estiver em outro idioma, o jogo fica em inglês e **sem vozes**. Agora menus e falas saem em português.
+- **Versão internacional** (novo na 0.17): o `bblit2.exe` internacional (6 idiomas, novembro de 2000) tem quase o mesmo código da brasileira, em outros endereços. Uma tabela gerada pelo `tools/versoes/mapa_enderecos.py` traduz cada endereço do mod, e todas as melhorias valem nela também.
+- **Idioma detectado pelo CD**: a versão brasileira só tem as falas em `SPEECH\05`; se o registro estiver em outro idioma, o jogo fica em inglês e **sem vozes**. Agora menus e falas saem em português. No disco internacional, fica o idioma escolhido na instalação (o do registro), se o disco tiver as falas dele.
 - **Jogo em segundo plano**: clicar no outro monitor ou em outra janela não derruba mais o jogo (o original destrói e recria a janela e o OpenGL a cada perda de foco). Alt+Tab funciona.
 - Log de diagnóstico em `bin\bblit2fix.log`; os das sessões anteriores ficam em `bin\logs` (os 30 mais novos, `keep_logs` no `[fix]`).
 
@@ -102,11 +105,11 @@ Resumo em imagens: [`docs/comparacao_v010.png`](docs/comparacao_v010.png) e [`do
 
 ## Requisitos
 
-- *Pernalonga e Taz: O Furacão do Tempo* para PC, versão brasileira, com o `bblit2.exe` original:
-  - 880 640 bytes
-  - SHA-256 `64427e4a7c24ffeb00a43aed00749d77b2a1b09525fa6fdc9bf9a452950dd5c3`
+- *Pernalonga e Taz: O Furacão do Tempo* para PC, com um destes `bblit2.exe` originais:
+  - versão brasileira (janeiro de 2001): 880 640 bytes, SHA-256 `64427e4a7c24ffeb00a43aed00749d77b2a1b09525fa6fdc9bf9a452950dd5c3`
+  - versão internacional, *Bugs Bunny & Taz: Time Busters* (6 idiomas, novembro de 2000): 880 640 bytes, SHA-256 `63483ea5205b8982e384e0b1863624cb8df4fce1601d0cd74393e5b69ecf78c1`
   
-  Com qualquer outro `bblit2.exe`, o mod fica desligado (só o proxy do DirectInput continua ativo).
+  Com qualquer outro `bblit2.exe`, o mod fica desligado (só o proxy do DirectInput continua ativo). A linha `exe:` no começo do `bin\bblit2fix.log` diz qual versão foi reconhecida.
 - O CD (ou a ISO montada): o jogo lê as fases e as falas do disco.
 - Placa de vídeo com OpenGL. Antisserrilhado e efeitos pedem OpenGL 3.0 ou superior (qualquer placa ou vídeo integrado dos últimos ~12 anos); sem isso, o mod desliga só esses recursos. Testado: NVIDIA RTX 3080, driver 616.92.
 
@@ -158,7 +161,7 @@ Para desinstalar, apague `dinput.dll` (e, se quiser, `bblit2fix.ini` e `bblit2fi
 | `invert_camera_stick` | `[pad]` | 1 | Inverte o giro da câmera no analógico direito |
 | `invert_camera_triggers` | `[pad]` | 1 | Inverte o giro da câmera em LT/RT |
 | `deadzone` | `[pad]` | 30 | Zona morta do analógico esquerdo, % |
-| `language` | `[game]` | -1 | -1 = pelas falas do CD; 0 = inglês … 5 = português |
+| `language` | `[game]` | -1 | -1 = o do registro, se o CD tiver as falas dele; senão pelas falas do CD. 0 = inglês … 5 = português |
 | `enabled` | `[postfx]` | 1 | Liga os efeitos de imagem (0 desliga todos) |
 | `bloom` | `[postfx]` | 25 | Brilho suave em volta das partes claras (0–100) |
 | `bloom_threshold` | `[postfx]` | 70 | A partir de que claridade o bloom age (0–100) |
@@ -186,7 +189,8 @@ Com `debug=1` (seção `[fix]`), algumas teclas ajudam a comparar: **F9** passa 
 - DLSS e ray tracing não se aplicam: o jogo usa OpenGL 1.x e projeta a geometria na CPU, como o PlayStation; a placa só recebe triângulos 2D, sem vetores de movimento nem profundidade.
 - Objetos muito distantes ainda obedecem ao limite de ativação do motor (`object_distance`, até 4× o original).
 - Possivelmente o Piu-Piu ainda pode desaparecer e reaparecer com `object_distance` alto (bug conhecido). Ele fica em um ponto de ajuda de cada vez e voa para o ponto onde o Pernalonga está; a 0.12.2 reduziu bastante o problema. Com `debug=1`, o F9 compara com as distâncias originais.
-- Só a versão brasileira do `bblit2.exe` foi mapeada.
+- Foram mapeadas a versão brasileira e a internacional do `bblit2.exe`. Os pacotes opcionais (menus HD e ilustrados em 16:9, HUD com medalhões, letras novas e texturas do cenário) foram feitos e testados só com a brasileira; os menus ilustrados reconhecem as imagens dos menus em português e não aparecem com o disco internacional.
+- Com dois discos do jogo nos drives ao mesmo tempo, o jogo usa o primeiro drive (pela letra) que tiver os arquivos dele, mesmo que seja o da outra versão. Deixe só o disco da versão que vai jogar.
 - O "Brilho" do menu Vídeo do jogo realça só as cores das texturas. Acima do meio da barra, o jogo deixava cores claras "darem a volta" e virarem manchas escuras; desde a 0.14 o mod segura essas cores no máximo. Para cores mais vivas, `saturation`/`contrast` em `[postfx]` valem para a imagem inteira.
 
 ### Fase sem som, com texturas brancas ou que trava
@@ -214,6 +218,7 @@ Se uma fase entra sem nenhum som (música, efeitos e vozes somem até fechar o j
 - Sombra do HUD: o `glBegin`..`glEnd` de cada sprite do HUD é guardado em vez de ir ao OpenGL; sem o `glBegin` real, as chamadas de cor e coordenada do jogo só mudam o valor corrente, que é lido em cada vértice. No `glEnd`, o mod desenha a sombra (alfa da versão HD desfocado com sigma por eixo, porque os sprites são esticados de forma diferente em x e y) e repete o desenho do jogo igual. O estado do OpenGL é salvo com `glPushAttrib`.
 - Matriz dos modelos: a câmera (`0x639e60`) já traz a escala de tela, que cresce com a resolução. Objetos embaixo de um nó com escala própria (palmeiras, pedras que quebram: 2×) passam de 8,0 no produto câmera × nó, e `MulMatrix0` (`0x4048b0`) guarda cada termo em short 4.12: o valor dá a volta (−11,3 vira +4,7). As posições dos nós são de 32 bits e ficam certas, mas a malha de cada nó sai virada e achatada, e os vértices divididos entre dois nós (média dos dois, `0x408d00` com o bit `0x8000`) caem perto da base. O invólucro de `0x405820` refaz o produto em 64 bits e, se algum termo deu a volta (e os outros batem com o do jogo), a conversão para float (`0x404c30`) recebe a rotação certa.
 - HUD: `0x404d40` posiciona os modelos 3D presos à tela em x × largura / 512; no widescreen essa conta passa a usar a largura 4:3.
+- Versão internacional: o `tools/versoes/mapa_enderecos.py` alinha o código das duas versões (99% das instruções iguais, fora os endereços absolutos) e gera `src/addr_int.h`, com os trechos de código e de dados e o deslocamento de cada um. Na versão internacional, cada endereço do mod passa por `GA()`, e os testes de bytes antes de cada gancho comparam o código pela tradução (`addr_code_match`).
 - `config.pc`: gancho logo após a leitura (`0x415e10`) para ajustar resolução e renderizador na memória; o jogo grava o arquivo sozinho em seguida.
 - Texturas HD: no `glTexImage2D` (e no `glTexSubImage2D` que preenche a textura inteira), cada textura recebe uma assinatura do desenho: alfa e número de cada cor na ordem em que aparece, sem as cores em si. O ajuste de cor do menu Vídeo (matiz/brilho/saturação aplicados às paletas em `0x407d30`) muda as cores, mas não o desenho; um gancho nessa função impede que duas cores diferentes virem uma só. As que estão na lista são ampliadas em 4× por xBR (regras do Hyllian, implementação própria) e enviadas no lugar; atualizações parciais seguintes vão na posição ×4. Os nomes de textura são esquecidos ao serem apagados ou reenviados, e cada pedaço confere o tamanho real da textura.
 - Botões do Xbox: o texto do jogo pede o caractere da tecla na operação `0x14` (`0x467667`); com o controle conectado, o mod devolve o caractere de um símbolo do PlayStation que existe na fonte e não é usado no PC (✕ □ △ ○ em `0xac`–`0xaf`, R1 `0x10`, L1 `0x12`; tabela de glifos em `0x4cf270`), e a textura desse símbolo é trocada por um ícone desenhado na hora, redondo no quadro em que o jogo desenha aquele glifo. Enter e Esc têm as duas versões guardadas e trocam ao conectar/desconectar. A dica do F4 ("menu anterior") é escrita a cada quadro; enquanto ela está na tela, o B também manda F4.

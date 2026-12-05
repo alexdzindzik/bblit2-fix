@@ -1,5 +1,11 @@
 # Histórico de versões
 
+## 0.17
+- **Versão internacional**: o mod passa a funcionar também com o `bblit2.exe` internacional (*Bugs Bunny & Taz: Time Busters*, 6 idiomas, novembro de 2000; 880 640 bytes, SHA-256 `63483ea5205b8982e384e0b1863624cb8df4fce1601d0cd74393e5b69ecf78c1`), com todas as melhorias. O código dele é quase igual ao da versão brasileira, em outros endereços: o `tools/versoes/mapa_enderecos.py` alinha as duas versões e gera a tabela `src/addr_int.h`, e cada endereço do mod é traduzido por ela. Antes de cada gancho, o mod confere se os bytes no endereço traduzido são a instrução esperada. Testado na abertura e na primeira fase (a casa da Vovó), a 140 fps em 2560x1440.
+- **Idioma**: no disco internacional, fica o idioma escolhido na instalação (o do registro), se o disco tiver as falas dele. Antes, a detecção pegava sempre a primeira pasta de falas do disco (inglês). No disco brasileiro nada muda: ele só tem as falas em português.
+- **Correção: a moeda do menu de pausa piscava escura.** A face da moeda que gira é um quad 3D com a textura de uma medalha do HUD; quando ela passava de frente, ganhava a sombra do HUD, que grava a profundidade de um canto só, e a face sumia atrás da sombra por um quadro. A sombra do HUD agora só vai nos ícones 2D. Acontecia nas duas versões.
+- **Instruções em inglês**: [README.en.md](README.en.md), e o `bblit2fix.ini` com os comentários em português e em inglês (as chaves e os valores não mudam).
+
 ## 0.16
 - **Qualidade automática corrigida**: ela devia reduzir o antisserrilhado quando o PC não segura 30 fps dentro da fase, mas desde a 0.11 conferia o estado errado do jogo (2, que são os menus) e nunca agia nas fases. Agora confere o estado 1 (dentro da fase), conferido nos logs de várias sessões: 10 e 4 nos vídeos de abertura, 2 nos menus, 5 e 6 na carga, 1 dentro da fase e 11 ao sair dela.
 - **Texturas do cenário também em 8×**: além do BMP 4×, `bin\hd\cena` aceita o BMP 8× da mesma textura (o dobro da largura e da altura). Serve para chão e parede grandes, que perto da câmera ficavam macios em 1440p. O 4× continua valendo; cada textura usa o tamanho do BMP que estiver na pasta. O Ctrl+F12 e os pedaços que o jogo troca numa textura já carregada seguem a escala de cada uma.
