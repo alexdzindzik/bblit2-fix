@@ -1,4 +1,4 @@
-# BBLIT2 Fix — Bugs Bunny & Taz: Time Busters (PC)
+# BBLIT2 Fix for Bugs Bunny & Taz: Time Busters (PC)
 
 [Português](README.md)
 

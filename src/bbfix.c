@@ -43,7 +43,7 @@
 #include "lang.h"
 #include "addr_int.h"
 
-#define FIX_VERSION "0.16"
+#define FIX_VERSION "0.17"
 
 // ---------------------------------------------------------------- versões do bblit2.exe
 // Todos os endereços do jogo no mod são os do executável brasileiro. Com o internacional (inglês e outros 5 idiomas,
