@@ -164,6 +164,21 @@ static void test_widen(void) {               // silhueta alargada em volta do me
     hud_widen(y, 5, 4, 2.0f);                // sobra (5 com k = 4): o último fica como veio
     CHECK(near(y[0], -5, 1e-4f) && y[4] == 10);
 }
+static void test_shadow_flat(void) {      // sombra do HUD: só sprite chato (mesmo z), nunca peça de modelo 3D
+    const float spr[6] = { -1, -1, -1, -1, -1, -1 };
+    const unsigned char none[6] = { 0, 0, 0, 0, 0, 0 }, one3d[6] = { 0, 0, 0, 1, 0, 0 };
+    CHECK(hud_shadow_flat(spr, none, 6) == 1);
+    CHECK(hud_shadow_flat(spr, NULL, 6) == 1);            // classe desconhecida: só o z decide
+    const float coin[6] = { -1512.7236f, -1663.0879f, -1663.0879f, -1663.0879f, -1512.7236f, -1512.7236f };   // face da moeda girando
+    CHECK(hud_shadow_flat(coin, none, 6) == 0);
+    const float near_face[4] = { -1588.0f, -1588.4f, -1588.4f, -1588.0f };   // quase de frente: retângulo alinhado, z diferente
+    CHECK(hud_shadow_flat(near_face, NULL, 4) == 0);
+    const float tiny[4] = { -2, -2.005f, -2, -2.005f };   // arredondamento do jogo
+    CHECK(hud_shadow_flat(tiny, NULL, 4) == 1);
+    const float face_on[6] = { -1588, -1588, -1588, -1588, -1588, -1588 };   // moeda exatamente de frente: z igual
+    CHECK(hud_shadow_flat(face_on, one3d, 6) == 0);
+    CHECK(hud_shadow_flat(spr, NULL, 0) == 0);
+}
 static void test_medal_quad(void) {          // t = 0 embaixo da imagem, y da tela crescendo para baixo
     const float m[4] = { 0.236f, 0.548f, 0.75f, 1 };
     float qx[2], qy[2];
@@ -532,6 +547,7 @@ int main(void) {
     test_menu_carrot_quad();
     test_power_parse(); test_power_slot_of(); test_power_target(); test_smooth(); test_power_outer_x();
     test_power_visible();
+    test_shadow_flat();
     printf("%d/%d verificações ok\n", g_run - g_fail, g_run);
     return g_fail ? 1 : 0;
 }

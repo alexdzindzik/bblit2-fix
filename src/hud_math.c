@@ -386,3 +386,12 @@ int menu_carrot_clear(const MN_BOX *g, int n, const MN_RECT *c, int up) {
     }
     return 1;
 }
+
+int hud_shadow_flat(const float *z, const unsigned char *piece3d, int n) {
+    if (!z || n <= 0) return 0;
+    for (int i = 0; i < n; i++) {
+        if (piece3d && piece3d[i]) return 0;
+        if (fabsf(z[i] - z[0]) > 0.01f) return 0;
+    }
+    return 1;
+}

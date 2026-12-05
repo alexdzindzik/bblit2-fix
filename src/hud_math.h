@@ -24,6 +24,11 @@ int hud_fonte_action(int bmp_exists, int txt_ok, unsigned long long txt_hash, un
 // (w+2*padx) x (h+2*pady). Valor > 0 nunca arredonda para 0 (a borda da sombra não some).
 void hud_shadow_mask(const unsigned char *alpha, int w, int h, int padx, int pady, float sx, float sy, unsigned char *out);
 
+// sombra do HUD num desenho guardado (n vértices): 1 = sprite chato, com todos os z iguais (diferença até 0,01) e
+// nenhum vértice de peça de modelo 3D (piece3d[i] != 0; NULL = classe desconhecida, só o z decide). A face da moeda
+// que gira no menu de pausa usa a textura de uma medalha do HUD e, de frente, vira um retângulo alinhado; a sombra
+// grava a profundidade de um canto só e a face, mais funda no resto, sumia atrás dela (a moeda piscava escura).
+int hud_shadow_flat(const float *z, const unsigned char *piece3d, int n);
 // HUD novo (A6). Preenchimento da barra cortado como no PlayStation: novo s do vértice em x de um preenchimento que vai
 // de x0 (s0) a x1 (s1); full = largura da barra cheia nas mesmas unidades; right = ancorada à direita (Taz). Mantém o s
 // da ponta ancorada e usa a inclinação da barra cheia. Sem corte (s linear de antes) se full <= 0, largura <= 0 ou

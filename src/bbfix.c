@@ -492,6 +492,7 @@ static unsigned char g_tag_cls[TAG_CAP], g_tag_cur_cls;
 // barra do poder (0.15.1): posição do pool desenhada pela peça da barra do poder (1 = Pernalonga, 2 = Taz); vai em d[5]
 // do vértice gravado e em g_vtx_pow, que o HUD lê ao guardar o vértice (vale também nos quadros extras)
 static unsigned char g_tag_pow[TAG_CAP], g_tag_cur_pow, g_vtx_pow;
+static unsigned char g_vtx_cls;   // classe do vértice (d[4]: cenário, peça de malha, sprite), para a sombra do HUD
 static long g_cls_pieces[TOON_CLS_N];   // peças de malha marcadas por local de chamada
 static void tag_slot(DWORD slot, unsigned k0, unsigned k1) {
     if (slot >= TAG_CAP) return;
@@ -519,14 +520,14 @@ static void pt_capture(PT_TAB *t) {                    // no fim do quadro, o po
 static void rec_vtx(const void *p, double x, double y, double z, double w) {
     double d[6] = { x, y, z, w, TOON_CLS_NONE, 0 };       // d[4]: origem do ponto (toon.h), para o contorno; d[5]: poder
     unsigned k0 = 0, k1 = 0;
-    if (!g_replaying) g_vtx_pow = 0;                     // nos quadros extras quem põe é a repetição (d[5])
+    if (!g_replaying) { g_vtx_pow = 0; g_vtx_cls = TOON_CLS_NONE; }   // nos quadros extras quem põe é a repetição (d[5], d[4])
     if (p && g_tag_on && !g_replaying) {
         DWORD a = (DWORD)(ULONG_PTR)p, start = G_POOL;
         if (start && a >= start && a < start + TAG_CAP * 16 && !((a - start) & 15)) {
             DWORD sl = (a - start) >> 4;
             if (g_tag_fr[sl] == g_tag_frame) {
                 g_vtx_pow = g_tag_pow[sl]; d[5] = g_vtx_pow;
-                if (g_rec_on) { k0 = g_tag_k0[sl]; k1 = g_tag_k1[sl] + 1; d[4] = g_tag_cls[sl]; }
+                if (g_rec_on) { k0 = g_tag_k0[sl]; k1 = g_tag_k1[sl] + 1; d[4] = g_tag_cls[sl]; g_vtx_cls = g_tag_cls[sl]; }
             }
         }
     }
@@ -2670,14 +2671,14 @@ static void (APIENTRY *r_TexCoord2fv)(const GLfloat *);
 // Sem o glBegin real, as chamadas de cor/coordenada/normal do jogo (qualquer variante, com gancho ou não) só mudam o
 // valor corrente do OpenGL, que é lido em cada vértice guardado (fora do glBegin o glGet vale).
 typedef struct { float x, y, s, t; } hud_vert;
-typedef struct { float x, y, z, tc[4], c[4], n[3]; unsigned char pow; } SH_VERT;   // pow: barra do poder (g_vtx_pow)
+typedef struct { float x, y, z, tc[4], c[4], n[3]; unsigned char pow, cls; } SH_VERT;   // pow: barra do poder (g_vtx_pow); cls: g_vtx_cls
 typedef struct { float tc[4], c[4], n[3]; } SH_CUR;
 static SH_VERT sh_v[48]; static int sh_n, sh_cap, sh_do; static GLenum sh_mode;
 enum { SH_DO_SHADOW = 1, SH_DO_FILL = 2, SH_DO_MEDAL = 4, SH_DO_GLYPH = 8 };
 static GLuint sh_tex;
 static void sh_cur_get(SH_CUR *c) { glGetFloatv(GL_CURRENT_TEXTURE_COORDS, c->tc); glGetFloatv(GL_CURRENT_COLOR, c->c); glGetFloatv(GL_CURRENT_NORMAL, c->n); }
 static void sh_cur_set(const SH_CUR *c) { glTexCoord4fv(c->tc); glColor4fv(c->c); glNormal3fv(c->n); }
-static unsigned sh_dbg[8];                     // diagnóstico: sprite, proj, modo, sem entrada, ruim, guardado, retângulo, não-retângulo
+static unsigned sh_dbg[9];                     // diagnóstico: sprite, proj, modo, sem entrada, ruim, guardado, retângulo, não-retângulo, 3D
 static int sh_wants(GLenum m) {
     if (!cfg.hud_shadow || pr_kind != HUD_SPRITE) return 0;
     sh_dbg[0]++;
@@ -2695,8 +2696,8 @@ static void sh_tick(void) {                     // debug=1: resumo a cada 10 s n
     DWORD now = GetTickCount(); if (!t0) t0 = now;
     if (now - t0 < 10000) return;
     t0 = now; nl++;
-    logf_("sombra do HUD (10 s): sprites %u proj %u modo %u sem-entrada %u ruim %u guardados %u retangulos %u outros %u | %d texturas com alfa guardado (proj atual %d)",
-          sh_dbg[0], sh_dbg[1], sh_dbg[2], sh_dbg[3], sh_dbg[4], sh_dbg[5], sh_dbg[6], sh_dbg[7], g_sh_n, pr_proj);
+    logf_("sombra do HUD (10 s): sprites %u proj %u modo %u sem-entrada %u ruim %u guardados %u retangulos %u outros %u 3d %u | %d texturas com alfa guardado (proj atual %d)",
+          sh_dbg[0], sh_dbg[1], sh_dbg[2], sh_dbg[3], sh_dbg[4], sh_dbg[5], sh_dbg[6], sh_dbg[7], sh_dbg[8], g_sh_n, pr_proj);
     memset(sh_dbg, 0, sizeof sh_dbg);
 }
 // glBegin real + os vértices guardados; depois o valor corrente volta a `cur` (o que o jogo deixou)
@@ -2711,7 +2712,7 @@ static int sh_vtx(float x, float y, float z) {
     SH_CUR cur; sh_cur_get(&cur);
     if (sh_n == (int)(sizeof sh_v / sizeof *sh_v)) { sh_replay(&cur); sh_cap = 0; return 0; }
     SH_VERT *v = &sh_v[sh_n++];
-    v->x = x; v->y = y; v->z = z; v->pow = g_vtx_pow;
+    v->x = x; v->y = y; v->z = z; v->pow = g_vtx_pow; v->cls = g_vtx_cls;
     memcpy(v->tc, cur.tc, sizeof v->tc); memcpy(v->c, cur.c, sizeof v->c); memcpy(v->n, cur.n, sizeof v->n);
     return 1;
 }
@@ -2780,10 +2781,13 @@ static void hud_on_quad(GLuint tex, const hud_vert v[4], float z, float alpha) {
 typedef struct { float x0, ax, y0, ay, s0, s1, t0, t1, z, a; const float *c; } SH_RECT;
 static int sh_rect(int g, int k, SH_RECT *r) {
     struct { float x, y, z, s, t, a; } q[6];
+    float zs[6]; unsigned char p3d[6];
     for (int i = 0; i < k; i++) {
         const SH_VERT *o = &sh_v[g + i]; float w = o->tc[3] != 0 ? o->tc[3] : 1;
         q[i].x = o->x; q[i].y = o->y; q[i].z = o->z; q[i].s = o->tc[0] / w; q[i].t = o->tc[1] / w; q[i].a = o->c[3];
+        zs[i] = o->z; p3d[i] = o->cls >= TOON_CLS_BLOCK && o->cls <= TOON_CLS_MESH4;
     }
+    if (!hud_shadow_flat(zs, p3d, k)) { sh_dbg[8]++; return 0; }   // peça de modelo 3D (a face da moeda do menu de pausa)
     int i0 = 0, i1 = 0, j0 = 0, j1 = 0;
     for (int i = 1; i < k; i++) {
         if (q[i].s < q[i0].s) i0 = i; if (q[i].s > q[i1].s) i1 = i;
@@ -3215,7 +3219,7 @@ static void replay_cmd(const GR_CMD *c, void *ctx) {
     case GR_END: h_End(); break;
     case GR_VERTEX: {
         GLfloat v[3] = { (GLfloat)d[0], (GLfloat)d[1], (GLfloat)d[2] };
-        g_vtx_pow = (unsigned char)d[5];
+        g_vtx_pow = (unsigned char)d[5]; g_vtx_cls = (unsigned char)d[4];
         toon_vertex_color(c);
         if (d[3] == 1) h_Vertex3fv(v); else h_Vertex4f(v[0], v[1], v[2], (GLfloat)d[3]);
         break; }
@@ -3371,7 +3375,7 @@ static void replay_cmd_ip(const GR_CMD *c, void *ctx) {
         else h_Color4f(tint[w][0], tint[w][1], tint[w][2], (GLfloat)c->d[3]);
         return;
     }
-    if (c->op == GR_VERTEX && g_ip_a[i] >= 0) { float o[3]; ip_point(i, o); g_vtx_pow = (unsigned char)c->d[5]; toon_vertex_color(c); h_Vertex3fv(o); return; }
+    if (c->op == GR_VERTEX && g_ip_a[i] >= 0) { float o[3]; ip_point(i, o); g_vtx_pow = (unsigned char)c->d[5]; g_vtx_cls = (unsigned char)c->d[4]; toon_vertex_color(c); h_Vertex3fv(o); return; }
     if (c->op == GR_TEXCOORD && g_ip_tc[i] >= 0 && g_ip_a[g_ip_tc[i]] >= 0) {
         float o[3]; double t[4]; ip_point(g_ip_tc[i], o); ip_texcoord(c->d, o[2], t);
         h_TexCoord4f((GLfloat)t[0], (GLfloat)t[1], (GLfloat)t[2], (GLfloat)t[3]);
