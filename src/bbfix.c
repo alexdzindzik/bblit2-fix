@@ -40,7 +40,7 @@
 #include "diag.h"
 #include "nodepool.h"
 
-#define FIX_VERSION "0.15.1"
+#define FIX_VERSION "0.16"
 
 // ---------------------------------------------------------------- config / log
 static struct {
