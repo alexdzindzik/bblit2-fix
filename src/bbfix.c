@@ -7732,7 +7732,7 @@ static void install_object_hooks(void) {
         *p++ = 0xf7; *p++ = 0x35; *(DWORD *)p = (DWORD)&g_klod; p += 4;   // div dword [g_klod]
         *p++ = 0x89; *p++ = 0x06;                                          // mov [esi], eax
         *p++ = 0x5a; *p++ = 0x59;                                          // pop edx / pop ecx
-        memcpy(p, l1, sizeof l1); p += sizeof l1;                         // instruções originais
+        memcpy(p, (const void *)GA(0x45f3f2), sizeof l1); p += sizeof l1; // instruções originais (do próprio jogo)
         p += put_jmp(p, (void *)GA(0x45f3fa));
         write_site(0x45f3f2, l1, sizeof l1, st, "LOD dos modelos");
         logf_("LOD dos modelos: %d%%", cfg.lod_dist);
@@ -7873,7 +7873,8 @@ static void install_node_pool(void) {
     *q++ = 0x60;                                                              // pushad
     *q++ = 0xe8; *(DWORD *)q = (DWORD)node_pool_swap - (DWORD)(q + 4); q += 4;   // call node_pool_swap
     *q++ = 0x61;                                                              // popad
-    memcpy(q, e0 + 5, 7); q += 7;                                             // movsx eax, word [0x4d5470]
+    memcpy(q, (const void *)GA(0x4365e9), 7); q += 7;                         // movsx eax, word [0x4d5470] (do próprio jogo:
+                                                                              // no internacional o endereço é outro)
     put_jmp(q, (void *)GA(0x4365f0));
     write_site(0x4365e9, e0 + 5, 7, s0, "nos do jogo (pool maior)");
 }
@@ -7887,7 +7888,7 @@ static void install_text_hook(void) {
     *q++ = 0x50;                                                          // push eax
     *q++ = 0xe8; *(DWORD *)q = (DWORD)txt_hook - (DWORD)(q + 4); q += 4;  // call txt_hook
     *q++ = 0x83; *q++ = 0xc4; *q++ = 0x04; *q++ = 0x61;                   // add esp, 4 / popad
-    memcpy(q, e0, sizeof e0); q += sizeof e0;
+    memcpy(q, (const void *)GA(0x466ce0), sizeof e0); q += sizeof e0;   // instrução original, do próprio jogo
     put_jmp(q, (void *)GA(0x466ce6));
     write_site(0x466ce0, e0, sizeof e0, s0, "texto do jogo");
 }
