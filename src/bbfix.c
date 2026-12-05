@@ -740,8 +740,8 @@ static void after_swap(void) {
         double fps = (g_frames - af0) * 1000.0 / (now - a0);
         a0 = now; af0 = g_frames;
         int focused = 0; { HWND fg = GetForegroundWindow(); DWORD pid = 0; if (fg) GetWindowThreadProcessId(fg, &pid); focused = pid == GetCurrentProcessId(); }
-        int ingame = *(volatile int *)0x4d0800 == 2;   // só durante o jogo (vídeos e menus rodam a outro ritmo)
-        if (cfg.auto_quality && focused && ingame && g_fbo_ok && fps >= 8 && fps < 26.5) slow++; else slow = 0;
+        // só dentro da fase (vídeos e menus rodam a outro ritmo)
+        if (pacer_slow_window(cfg.auto_quality, focused, *(volatile int *)0x4d0800, g_fbo_ok, fps)) slow++; else slow = 0;
         if (slow >= 5) {
             slow = 0;
             if (cfg.ssaa > 1) cfg.ssaa = 1; else if (cfg.msaa > 2) cfg.msaa = 2; else if (cfg.msaa) cfg.msaa = 0; else fx.on = 0;
