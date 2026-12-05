@@ -14,4 +14,11 @@ long long pacer_next(long long g0, long long period, long long start, long long 
 // informa 0 ou 1 Hz, o padrão do driver, conta como 60); 31 a 360 = o próprio valor; qualquer outro = 30.
 int pacer_fps(int cfg_fps, int monitor_hz);
 
+// Estado do jogo em 0x4d0800, visto no log ("frontend: estado"): 10 e 4 vídeos de abertura, 2 menus, 5 e 6 carga,
+// 1 dentro da fase (também na troca de fase pelo jogo), 11 saindo dela.
+#define PACER_STATE_LEVEL 1
+// Qualidade automática: esta janela de ~2 s conta como lenta? Só dentro da fase, com o jogo em foco, o FBO ativo
+// (é o antisserrilhado dele que se reduz) e fps em [8, 26.5): abaixo de 8 é travada (carga, alt-tab), não lentidão.
+int pacer_slow_window(int auto_quality, int focused, int game_state, int fbo_ok, double fps);
+
 #endif

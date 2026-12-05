@@ -22,3 +22,7 @@ int pacer_fps(int cfg_fps, int monitor_hz) {
     if (cfg_fps > 30 && cfg_fps <= 360) return cfg_fps;
     return 30;
 }
+
+int pacer_slow_window(int auto_quality, int focused, int game_state, int fbo_ok, double fps) {
+    return auto_quality && focused && game_state == PACER_STATE_LEVEL && fbo_ok && fps >= 8 && fps < 26.5;
+}

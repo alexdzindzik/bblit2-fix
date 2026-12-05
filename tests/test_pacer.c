@@ -51,7 +51,23 @@ static void test_fps(void) {   // 30 = desligado; 0 = taxa do monitor (60..240);
     CHECK(pacer_fps(-5, 144) == 30); CHECK(pacer_fps(10, 144) == 30); CHECK(pacer_fps(500, 144) == 30);
 }
 
+// qualidade automática: só conta janela lenta dentro da fase (estado 1; 2 são os menus)
+static void test_slow_window(void) {
+    CHECK(pacer_slow_window(1, 1, PACER_STATE_LEVEL, 1, 20.0) == 1);
+    CHECK(pacer_slow_window(1, 1, 2, 1, 20.0) == 0);        // menus
+    CHECK(pacer_slow_window(1, 1, 5, 1, 20.0) == 0);        // carga
+    CHECK(pacer_slow_window(1, 1, 4, 1, 20.0) == 0);        // vídeo
+    CHECK(pacer_slow_window(0, 1, 1, 1, 20.0) == 0);        // auto_quality=0
+    CHECK(pacer_slow_window(1, 0, 1, 1, 20.0) == 0);        // jogo sem foco
+    CHECK(pacer_slow_window(1, 1, 1, 0, 20.0) == 0);        // sem FBO: nada a reduzir
+    CHECK(pacer_slow_window(1, 1, 1, 1, 8.0) == 1);
+    CHECK(pacer_slow_window(1, 1, 1, 1, 7.9) == 0);         // travada (carga, alt-tab), não lentidão
+    CHECK(pacer_slow_window(1, 1, 1, 1, 26.4) == 1);
+    CHECK(pacer_slow_window(1, 1, 1, 1, 26.5) == 0);
+}
+
 int main(void) {
+    test_slow_window();
     test_fps();
     test_period();
     test_60_one_extra();
