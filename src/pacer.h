@@ -21,10 +21,4 @@ int pacer_fps(int cfg_fps, int monitor_hz);
 // (é o antisserrilhado dele que se reduz) e fps em [8, 26.5): abaixo de 8 é travada (carga, alt-tab), não lentidão.
 int pacer_slow_window(int auto_quality, int focused, int game_state, int fbo_ok, double fps);
 
-// Tempo do tick do jogo, calculado em 0x415560 (QPC): [0x639af0] período, [0x639b20] −período, [0x639ad8] meio
-// período (folga da espera) e [0x639af8] −30 períodos (atraso que faz o jogo desistir de alcançar o relógio).
-typedef struct { long long period, neg_period, half, neg_30; } PACER_TICK;
-// Os quatro valores para o jogo rodar a pct% dos ticks por segundo originais (25 a 100; fora disso, 100 ou 25).
-void pacer_tick_scale(const PACER_TICK *base, int pct, PACER_TICK *out);
-
 #endif

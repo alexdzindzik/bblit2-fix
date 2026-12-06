@@ -26,10 +26,3 @@ int pacer_fps(int cfg_fps, int monitor_hz) {
 int pacer_slow_window(int auto_quality, int focused, int game_state, int fbo_ok, double fps) {
     return auto_quality && focused && game_state == PACER_STATE_LEVEL && fbo_ok && fps >= 8 && fps < 26.5;
 }
-
-void pacer_tick_scale(const PACER_TICK *base, int pct, PACER_TICK *out) {
-    if (pct <= 0 || pct > 100) pct = 100;
-    if (pct < 25) pct = 25;
-    long long p = base->period * 100 / pct;
-    out->period = p; out->neg_period = -p; out->half = p / 2; out->neg_30 = -30 * p;
-}

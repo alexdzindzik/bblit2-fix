@@ -53,6 +53,7 @@ Resumo em imagens: [`docs/comparacao_v010.png`](docs/comparacao_v010.png) e [`do
 - **Menos coisas "brotando" do nada**: itens, personagens e objetos aparecem de 2× mais longe (configurável até 4×), e os modelos mantêm o detalhe máximo até 4× mais longe antes de trocar pelos simplificados (LOD).
 - **Nada some nas laterais do widescreen**: o teste de visibilidade dos objetos foi ajustado para a tela larga.
 - **Palmeiras e pedras inteiras em resolução alta**: em resolução alta (visto em 4K), as palmeiras viravam um toco com as folhas soltas no alto e as pedras que quebram (Moon Valley) mostravam só uma faixa escura embaixo, também sem o mod. A conta da matriz desses objetos estourava 16 bits; o mod a refaz (`model_matrix_fix`).
+- **Cenas como no PS1**: no PC, a troca para a cena e de volta para a fase é quase instantânea, e a cena da vovó depois de cada chefe parecia cortada (no PS1, a imagem fica na tela enquanto o CD carrega). Agora a imagem escurece em 1 s quando uma cena começa ou termina, a fase seguinte clareia em 1 s, e o fim da fala que o jogo cortava termina (`scene_fade`).
 - **HUD alinhado**: no widescreen, os ícones 3D (cenoura, moeda de ouro) ficam junto dos contadores, no 4:3 central.
 - **Pós-processamento opcional**: brilho suave nas luzes (bloom), nitidez adaptativa (CAS), saturação, contraste e vinheta. Tudo regulável ou desligável no ini.
 - **Visual de desenho animado** (novo na 0.15, seção `[toon]`): traço de contorno nos personagens e objetos, volume com luz de cima e da esquerda, um brilho na borda do lado da sombra (rim light), e a luz rebatida, em que a cor de uma superfície tinge um pouco o que está perto (grama nos pés, madeira no chão ao lado). As sombras de contato (cantos e bases mais escuros) existem, mas vêm desligadas (`contact_shadows=0`). Cada efeito se regula ou desliga no ini. Em placa sem shaders GLSL, o mod desliga sozinho o contorno, a luz rebatida e as sombras de contato e avisa no log; o volume e o brilho da borda não usam shader e continuam. A qualidade automática não mexe nesses efeitos: se o jogo ficar lento, ponha `outline=0`, `volume=0`, `rim=0` e `bounce_light=0`.
@@ -138,6 +139,7 @@ Para desinstalar, apague `dinput.dll` (e, se quiser, `bblit2fix.ini` e `bblit2fi
 | `object_distance` | `[video]` | 200 | Distância em que itens e personagens aparecem, % da original (100–400) |
 | `lod_distance` | `[video]` | 400 | Distância até a troca pelos modelos simplificados, % da original (100–1000) |
 | `model_matrix_fix` | `[video]` | 1 | Corrige palmeiras, pedras que quebram e outros objetos com escala própria, achatados e virados em resolução alta; 0 = como o original |
+| `scene_fade` | `[video]` | 1 | Cenas escurecem e clareiam em 1 s, como no PS1, e a fala termina inteira (0 = como o PC original) |
 | `auto_quality` | `[video]` | 1 | Reduz o antisserrilhado se o PC não segurar 30 fps |
 | `force_opengl` | `[video]` | 1 | Volta para o OpenGL padrão se o jogo tiver caído para outro driver (3dfx, SGI por software) |
 | `background` | `[video]` | 1 | Continua rodando sem foco (0 = comportamento original) |

@@ -53,6 +53,7 @@ Since version 0.16, new features may ask more of the PC; the reference is the te
 - **Mipmaps and 16× anisotropic filtering**: less shimmering in the distance.
 - **Longer view distance** (up to 4×), and items, characters and objects pop in from 2× farther (up to 4×), with detailed models kept longer before the simplified ones (LOD).
 - **Palm trees and breakable rocks fixed at high resolution**: at 4K they turned into a stump and a dark strip, even without the mod, because the game's matrix math overflowed 16 bits.
+- **Cutscenes like on PS1**: on PC the switch into a cutscene and back is almost instant, and Granny's scene after each boss looked cut short (on PS1 the picture stays up while the CD loads). The picture now fades to black in 1 s when a cutscene starts or ends, the next level fades in over 1 s, and the end of the speech the game used to cut is heard (`scene_fade`).
 - **Text and HUD in HD**: the game's font, numbers, icons and pause drawings are redrawn at 4× with smooth edges (xBR), on the fly, from the game's own textures.
 - **2D menus in true 16:9**: the main menu, configuration screens, loading screen and intros fill the screen; the mod measures the game's ring background and continues it to the edges.
 - **Soft shadow behind the level HUD** (`[hud] shadow`).
@@ -108,6 +109,7 @@ If you have more than one game disc in drives at the same time, the game uses th
 | `object_distance` | `[video]` | 200 | Distance at which items and characters appear, % of the original (100–400) |
 | `lod_distance` | `[video]` | 400 | Distance before switching to simplified models, % of the original (100–1000) |
 | `model_matrix_fix` | `[video]` | 1 | Fixes palm trees, breakable rocks and other scaled objects at high resolution; 0 = original |
+| `scene_fade` | `[video]` | 1 | Cutscenes fade out and in over 1 s, like on PS1, and the speech finishes (0 = like the original PC version) |
 | `auto_quality` | `[video]` | 1 | Lowers anti-aliasing if the PC cannot hold 30 fps |
 | `force_opengl` | `[video]` | 1 | Goes back to standard OpenGL if the game fell back to another driver (3dfx, SGI software) |
 | `background` | `[video]` | 1 | Keeps running without focus (0 = original behavior) |
