@@ -41,6 +41,7 @@
 #include "nodepool.h"
 #include "addrmap.h"
 #include "lang.h"
+#include "transicao.h"
 #include "addr_int.h"
 
 #ifndef FIX_VERSION
@@ -64,6 +65,7 @@ static struct {
     int enabled, log_gl, aspect, msaa, vsync, xinput, unlock_joy, a_enter, deadzone, cam_stick, swap_ab, language, game_res, background, debug, inv_stick, inv_trig, draw_dist, ssaa, mipmaps, aniso, actor_dist, auto_quality, lod_dist, force_gl, dump_tex, hd_tex, pad_prompts, menu_fill, hires_menu, menu_pad, menu_hd, center_menus, hud_hd, hud_shadow, fps, fps_jump, toon_outline, toon_width, toon_strength, toon_volume, toon_rim, toon_contact, toon_contact_r, toon_bounce, video_scene, keep_logs, hd_scene, stable_brightness, model_fix;
 } cfg = { 1, 1, 2, 4, 1, 1, 0, 1, 30, 1, 0, -1, 1, 1, 0, 1, 1, 400, 2, 1, 16, 200, 1, 400, 1, 0, 1, 2, 1, 1, 1, 1, 1, 1, 45, 0, 500, 1, 2, 85, 60, 30, 60, 120, 40, 1, 30, 1, 1, 1 };
 static int g_scene_rec;   // [fix] scene_rec=1: diagnóstico das cenas (quadros e fala no log), só para testes
+static int g_scene_fade = 1;   // [video] scene_fade=1: cenas fecham e abrem em 1 s, como no PS1, e a fala termina
 static int g_speech_fix;   // [fix] speech_fix=1: falas mono a 44100 Hz (o PC toca a 22050, na metade da velocidade)
 static int g_cut_speed = 100;   // [fix] cutscene_speed: ticks por segundo das fases de cena, em % dos 30 do jogo
 // pós-processamento [postfx]: valores em %
@@ -127,6 +129,7 @@ static void load_config(void) {
     g_scene_rec   = ini_int("fix", "scene_rec", 0);
     g_cut_speed   = ini_int("fix", "cutscene_speed", 100);
     g_speech_fix  = ini_int("fix", "speech_fix", 0);
+    g_scene_fade  = ini_int("video", "scene_fade", 1);
     cfg.center_menus = ini_int("game", "center_menus", 1);
     cfg.inv_stick = ini_int("pad", "invert_camera_stick", 1);
     cfg.inv_trig  = ini_int("pad", "invert_camera_triggers", 1);
@@ -1492,6 +1495,126 @@ static void scene_rec_check(void) {
     scene_speech_log(why);
     n++;
 }
+static HDC g_swap_dc; static int g_swap_gdi;   // última troca do jogo (os quadros extras trocam do mesmo jeito)
+static LONGLONG qpc_freq(void) { static LONGLONG f; if (!f) { LARGE_INTEGER q; QueryPerformanceFrequency(&q); f = q.QuadPart; } return f; }
+static int patch_call(DWORD site_br, DWORD expect, void *fn);
+// ---------------------------------------------------------------- 0.18: transição das cenas como no PS1
+// Na troca de fase que envolve uma cena (transicao.c), a imagem da fase que sai escurece em 1 s antes de a próxima
+// carregar (bbfix_level_load) e a que entra clareia em 1 s (fade_frame, em cada quadro mostrado). A fala que o
+// roteiro para antes do fim do áudio (0x42a284) segue tocando até o fim de verdade.
+static LONGLONG g_open_t0 = -1;          // QPC do primeiro quadro da fase que está abrindo; -1 nenhuma; 0 a começar
+static LONGLONG g_speech_stop_at;        // QPC para parar a fala adiada (0 = nenhuma)
+static DWORD g_speech_stop_size;         // tamanho do arquivo da fala adiada (outra fala no lugar cancela)
+static void fade_draw(double a) {        // preto por cima da imagem final na janela
+    if (a <= 0.002 || !g_gl_on || g_winw <= 0 || g_winh <= 0) return;
+    GLint fb = 0;
+    if (x_BindFramebuffer) { glGetIntegerv(0x8CA6 /* GL_FRAMEBUFFER_BINDING */, &fb); x_BindFramebuffer(GL_FRAMEBUFFER_EXT, 0); }
+    glPushAttrib(GL_ALL_ATTRIB_BITS);
+    if (y_UseProgram) y_UseProgram(0);
+    glMatrixMode(GL_TEXTURE); glPushMatrix(); glLoadIdentity();
+    glMatrixMode(GL_PROJECTION); glPushMatrix(); glLoadIdentity();
+    glMatrixMode(GL_MODELVIEW); glPushMatrix(); glLoadIdentity();
+    glViewport(0, 0, g_winw, g_winh);
+    glDisable(GL_SCISSOR_TEST); glDisable(GL_DEPTH_TEST); glDisable(GL_STENCIL_TEST); glDisable(GL_ALPHA_TEST);
+    glDisable(GL_CULL_FACE); glDisable(GL_TEXTURE_2D); glDisable(GL_FOG); glDisable(GL_LIGHTING);
+    glColorMask(1, 1, 1, 1); glPolygonMode(GL_FRONT_AND_BACK, GL_FILL);
+    glEnable(GL_BLEND); glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    glColor4f(0, 0, 0, (GLfloat)(a > 1 ? 1 : a));
+    glBegin(GL_QUADS); glVertex2f(-1, -1); glVertex2f(1, -1); glVertex2f(1, 1); glVertex2f(-1, 1); glEnd();
+    glMatrixMode(GL_MODELVIEW); glPopMatrix();
+    glMatrixMode(GL_PROJECTION); glPopMatrix();
+    glMatrixMode(GL_TEXTURE); glPopMatrix();
+    glPopAttrib();
+    if (x_BindFramebuffer) x_BindFramebuffer(GL_FRAMEBUFFER_EXT, (GLuint)fb);
+}
+static void speech_stop_check(void) {    // fala adiada: para no fim de verdade (ou some se outra fala tomou o lugar)
+    if (!g_speech_stop_at) return;
+    BYTE *s = (BYTE *)(size_t)GA(0x5e5c00);
+    if (*(volatile BYTE *)(size_t)GA(0x4d2902) || *(DWORD *)(s + 0x20) != g_speech_stop_size) { g_speech_stop_at = 0; return; }
+    LARGE_INTEGER now; QueryPerformanceCounter(&now);
+    if (now.QuadPart < g_speech_stop_at) return;
+    g_speech_stop_at = 0;
+    ((void (__cdecl *)(void *))(size_t)GA(0x40d3e0))(s);
+    logf_("cenas: fala adiada parada no fim do audio");
+}
+static void __cdecl bbfix_speech_stop(void *sp) {   // 0x42a284: o roteiro para a fala (estado 0)
+    BYTE *s = sp; void *b = *(void **)(s + 0x78);
+    if (g_scene_fade && b && *(DWORD *)(s + 0x20)) {
+        if (g_speech_stop_at && *(DWORD *)(s + 0x20) == g_speech_stop_size) return;   // já adiada
+        DWORD play = 0, wr = 0, freq = 0; void **vt = *(void ***)b;
+        struct { WORD tag, ch; DWORD rate, bps; WORD align, bits, cb; } f; memset(&f, 0, sizeof f);
+        ((HRESULT (WINAPI *)(void *, DWORD *, DWORD *))vt[4])(b, &play, &wr);
+        ((HRESULT (WINAPI *)(void *, void *, DWORD, DWORD *))vt[5])(b, &f, sizeof f, NULL);
+        ((HRESULT (WINAPI *)(void *, DWORD *))vt[8])(b, &freq);
+        DWORD laps = *(DWORD *)(s + 0x50), size = *(DWORD *)(s + 0x68), end = *(DWORD *)(s + 0x54);
+        double left = tr_speech_left(laps * size + play, end, *(WORD *)(s + 2) == 1, *(DWORD *)(s + 0x84) != 0, freq, f.align, 1.5);
+        if (left > 0.03) {
+            LARGE_INTEGER now; QueryPerformanceCounter(&now);
+            g_speech_stop_at = now.QuadPart + (LONGLONG)((left - 0.02) * (double)qpc_freq());
+            g_speech_stop_size = *(DWORD *)(s + 0x20);
+            logf_("cenas: a fala ainda tinha %.2f s; termina antes de parar", left);
+            return;
+        }
+    }
+    g_speech_stop_at = 0;
+    ((void (__cdecl *)(void *))(size_t)GA(0x40d3e0))(sp);
+}
+static void fade_frame(void) {           // em cada quadro mostrado, depois da imagem final e antes da troca
+    speech_stop_check();
+    if (g_open_t0 < 0) return;
+    LARGE_INTEGER now; QueryPerformanceCounter(&now);
+    if (!g_open_t0) g_open_t0 = now.QuadPart;
+    double t = (double)(now.QuadPart - g_open_t0) / (double)qpc_freq();
+    if (t >= TR_FADE_S) { g_open_t0 = -1; return; }
+    fade_draw(tr_open_alpha(t));
+}
+static void swap_now(void) {
+    if (g_swap_gdi) r_SwapBuffersGdi(g_swap_dc); else r_wglSwapBuffers(g_swap_dc);
+    fbo_rebind();
+}
+static void scene_close(void) {          // a última imagem escurece em 1 s (no PS1, o CD carregando)
+    if (!g_gl_on || !g_swap_dc || !wglGetCurrentContext()) return;
+    LARGE_INTEGER t0, now; QueryPerformanceCounter(&t0);
+    int frames = 0;
+    for (;;) {
+        QueryPerformanceCounter(&now);
+        double t = (double)(now.QuadPart - t0.QuadPart) / (double)qpc_freq();
+        if (g_fbo_ok) fbo_present();
+        else { glClearColor(0, 0, 0, 1); glClear(GL_COLOR_BUFFER_BIT); }
+        fade_draw(tr_close_alpha(t));
+        speech_stop_check();
+        swap_now(); frames++;
+        if (t >= TR_FADE_S) break;
+        Sleep(1);
+    }
+    if (g_speech_stop_at) {                 // a fala acaba no preto, antes de a próxima fase carregar
+        while (g_speech_stop_at) {
+            if (g_fbo_ok) fbo_present();
+            fade_draw(1.0); swap_now(); speech_stop_check(); Sleep(5);
+        }
+    }
+    logf_("cenas: fechou em %d quadros", frames);
+}
+static int __cdecl bbfix_level_load(int level, int mem) {   // 0x434730(fase, memória): troca de fase
+    int nl = level & 0xffff, close = 0, open = 0;
+    if (g_scene_fade && tr_scene_change((int)g_level_num, nl, &close, &open)) {
+        if (*(volatile DWORD *)(size_t)GA(0x4d0800) != 1) close = 0;   // só dentro da fase (vindo do menu não há imagem)
+        if (close) scene_close();
+        logf_("cenas: troca %ld -> %d (fecha %d, abre %d)", g_level_num, nl, close, open);
+    }
+    int r = ((int (__cdecl *)(int, int))(size_t)GA(0x434730))(level, mem);
+    if (g_scene_fade && open) g_open_t0 = 0;
+    return r;
+}
+static void install_scene_fade(void) {
+    if (!g_scene_fade) return;
+    int n = 0;
+    static const DWORD sites[] = { 0x4010c6, 0x436d59, 0x436d85 };
+    for (size_t i = 0; i < 3; i++) n += patch_call(sites[i], 0x434730, (void *)bbfix_level_load);
+    int sp = patch_call(0x42a284, 0x40d3e0, (void *)bbfix_speech_stop);
+    logf_("cenas: transicao como no PS1 (trocas de fase %d de 3, fala %d de 1)", n, sp);
+}
+
 // F12: captura da tela do jogo na resolução da janela, sem perdas (bin\capturas\*.bmp). Lê a imagem final
 // (depois do antisserrilhado e dos efeitos), antes da troca de buffers.
 static void shot_save(const char *suffix);
@@ -1547,7 +1670,6 @@ static void shot_save(const char *suffix) {
     }
     free(px);
 }
-static HDC g_swap_dc; static int g_swap_gdi;   // última troca do jogo (os quadros extras trocam do mesmo jeito)
 static int ip_active(void);
 static int g_pacer_ran;      // a espera do jogo (0x415700) passou desde a última troca: estamos no laço da partida
 // com a interpolação ativa, o quadro do jogo não é mostrado: os quadros saem todos do mod (bbfix_pacer), 1 tick atrás
@@ -1559,8 +1681,8 @@ static int swap_skip(void) {
     return skip;
 }
 static void toon_live(void);
-static BOOL WINAPI h_wglSwapBuffers(HDC dc) { g_swap_dc = dc; g_swap_gdi = 0; if (swap_skip()) return TRUE; g_where = "volume"; toon_live(); g_where = "contorno e luz"; toon_frame(0); g_where = "pos-processamento"; fbo_present(); g_where = "captura"; shot_check(); g_where = "troca"; BOOL r = r_wglSwapBuffers(dc); fbo_rebind(); after_swap(); g_where = "jogo"; return r; }
-static BOOL WINAPI h_SwapBuffersGdi(HDC dc) { g_swap_dc = dc; g_swap_gdi = 1; if (swap_skip()) return TRUE; g_where = "volume"; toon_live(); g_where = "contorno e luz"; toon_frame(0); g_where = "pos-processamento"; fbo_present(); g_where = "captura"; shot_check(); g_where = "troca"; BOOL r = r_SwapBuffersGdi(dc); fbo_rebind(); after_swap(); g_where = "jogo"; return r; }
+static BOOL WINAPI h_wglSwapBuffers(HDC dc) { g_swap_dc = dc; g_swap_gdi = 0; if (swap_skip()) return TRUE; g_where = "volume"; toon_live(); g_where = "contorno e luz"; toon_frame(0); g_where = "pos-processamento"; fbo_present(); fade_frame(); g_where = "captura"; shot_check(); g_where = "troca"; BOOL r = r_wglSwapBuffers(dc); fbo_rebind(); after_swap(); g_where = "jogo"; return r; }
+static BOOL WINAPI h_SwapBuffersGdi(HDC dc) { g_swap_dc = dc; g_swap_gdi = 1; if (swap_skip()) return TRUE; g_where = "volume"; toon_live(); g_where = "contorno e luz"; toon_frame(0); g_where = "pos-processamento"; fbo_present(); fade_frame(); g_where = "captura"; shot_check(); g_where = "troca"; BOOL r = r_SwapBuffersGdi(dc); fbo_rebind(); after_swap(); g_where = "jogo"; return r; }
 
 // ----- MSAA: escolhe um formato multisample via WGL_ARB_pixel_format com um contexto temporário
 #define WGL_DRAW_TO_WINDOW_ARB 0x2001
@@ -4160,7 +4282,7 @@ static void toon_live(void) {
 static int g_extra_off;   // debug: F3 desliga os quadros extras
 static void present_extra(void) {
     g_where = "contorno e luz (extra)"; toon_frame(g_toon_interp);
-    g_where = "pos-processamento (extra)"; fbo_present();
+    g_where = "pos-processamento (extra)"; fbo_present(); fade_frame();
     if (g_shot_r) { g_shot_r = 0; shot_save("_r"); }
     else shot_check();
     if (g_swap_gdi) r_SwapBuffersGdi(g_swap_dc); else r_wglSwapBuffers(g_swap_dc);
@@ -4184,7 +4306,6 @@ static double ip_alpha_now(void) {                     // posição entre A e B,
 // Cenas (CC*) no ritmo do PS1: no PC o roteiro das cenas anda a 30 ticks/s e termina na metade da fala (a fala toca
 // em tempo real e o roteiro a corta). Com cutscene_speed < 100, nas fases de cena o tick do jogo estica (os quatro
 // valores de 0x415560) e volta ao original fora delas. O jogo pode recalcular os valores: então eles viram a nova base.
-static LONGLONG qpc_freq(void) { static LONGLONG f; if (!f) { LARGE_INTEGER q; QueryPerformanceFrequency(&q); f = q.QuadPart; } return f; }
 static void cut_ticks_update(void) {
     static PACER_TICK base, cur; static int scaled = -1;
     volatile LONGLONG *p = (volatile LONGLONG *)(size_t)GA(0x639af0), *np = (volatile LONGLONG *)(size_t)GA(0x639b20),
@@ -8310,6 +8431,7 @@ static void init(HMODULE self) {
     rec_init();
     install_pacer();
     install_speech_fix();
+    install_scene_fade();
     install_tags();
 }
 
