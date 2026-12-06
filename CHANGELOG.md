@@ -1,5 +1,10 @@
 # Histórico de versões
 
+## 0.18
+- **Cenas como no PS1**: no PC, a troca para uma cena e de volta para a fase é quase instantânea. A cena da vovó depois de cada chefe parecia cortada: a câmera se afastava, a casa aparecia por um instante e a fase seguinte já começava. No PS1, a imagem fica na tela enquanto o CD carrega. Agora, quando uma cena começa ou termina, a imagem escurece em 1 s e a fase seguinte clareia em 1 s. Vale para todas as cenas (abertura, chegada nas eras, antes e depois dos chefes); a jogabilidade não muda. `[video] scene_fade=0` volta ao original. Acontecia também sem o mod.
+- **A fala da vovó termina inteira**: no fim de algumas cenas, o jogo parava a fala antes de o áudio acabar (o "boa sorte" depois do chefe viking perdia 0,7 s). Quando falta pouco (até 1,5 s), a fala termina durante o escurecimento.
+- Diagnóstico (`[fix] scene_rec`, para testes): `1` salva nas cenas uma imagem pequena a cada 200 ms em `capturas\cena_*` e registra no log a fala (estado, posição, formato) e o tempo das telas pretas; `2` só o log.
+
 ## 0.17
 - **Versão internacional**: o mod passa a funcionar também com o `bblit2.exe` internacional (*Bugs Bunny & Taz: Time Busters*, 6 idiomas, novembro de 2000; 880 640 bytes, SHA-256 `63483ea5205b8982e384e0b1863624cb8df4fce1601d0cd74393e5b69ecf78c1`), com todas as melhorias. O código dele é quase igual ao da versão brasileira, em outros endereços: o `tools/versoes/mapa_enderecos.py` alinha as duas versões e gera a tabela `src/addr_int.h`, e cada endereço do mod é traduzido por ela. Antes de cada gancho, o mod confere se os bytes no endereço traduzido são a instrução esperada. Testado na abertura e na primeira fase (a casa da Vovó), a 140 fps em 2560x1440.
 - **Idioma**: no disco internacional, fica o idioma escolhido na instalação (o do registro), se o disco tiver as falas dele. Antes, a detecção pegava sempre a primeira pasta de falas do disco (inglês). No disco brasileiro nada muda: ele só tem as falas em português.

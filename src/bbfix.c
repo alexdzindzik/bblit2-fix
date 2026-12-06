@@ -41,9 +41,12 @@
 #include "nodepool.h"
 #include "addrmap.h"
 #include "lang.h"
+#include "transicao.h"
 #include "addr_int.h"
 
-#define FIX_VERSION "0.17"
+#ifndef FIX_VERSION
+#define FIX_VERSION "0.18"
+#endif
 
 // ---------------------------------------------------------------- versões do bblit2.exe
 // Todos os endereços do jogo no mod são os do executável brasileiro. Com o internacional (inglês e outros 5 idiomas,
@@ -61,6 +64,8 @@ static unsigned ga_map(unsigned a) {
 static struct {
     int enabled, log_gl, aspect, msaa, vsync, xinput, unlock_joy, a_enter, deadzone, cam_stick, swap_ab, language, game_res, background, debug, inv_stick, inv_trig, draw_dist, ssaa, mipmaps, aniso, actor_dist, auto_quality, lod_dist, force_gl, dump_tex, hd_tex, pad_prompts, menu_fill, hires_menu, menu_pad, menu_hd, center_menus, hud_hd, hud_shadow, fps, fps_jump, toon_outline, toon_width, toon_strength, toon_volume, toon_rim, toon_contact, toon_contact_r, toon_bounce, video_scene, keep_logs, hd_scene, stable_brightness, model_fix;
 } cfg = { 1, 1, 2, 4, 1, 1, 0, 1, 30, 1, 0, -1, 1, 1, 0, 1, 1, 400, 2, 1, 16, 200, 1, 400, 1, 0, 1, 2, 1, 1, 1, 1, 1, 1, 45, 0, 500, 1, 2, 85, 60, 30, 60, 120, 40, 1, 30, 1, 1, 1 };
+static int g_scene_rec;   // [fix] scene_rec=1: diagnóstico das cenas (quadros e fala no log), só para testes
+static int g_scene_fade = 1;   // [video] scene_fade=1: cenas fecham e abrem em 1 s, como no PS1, e a fala termina
 // pós-processamento [postfx]: valores em %
 static struct { int on, bloom, threshold, sharpen, saturation, contrast, vignette, brightness; } fx = { 1, 25, 70, 40, 110, 105, 20, 100 };
 
@@ -119,6 +124,8 @@ static void load_config(void) {
     cfg.game_res  = ini_int("video", "native_res", 1);
     cfg.background = ini_int("video", "background", 1);
     cfg.debug     = ini_int("fix", "debug", 0);
+    g_scene_rec   = ini_int("fix", "scene_rec", 0);
+    g_scene_fade  = ini_int("video", "scene_fade", 1);
     cfg.center_menus = ini_int("game", "center_menus", 1);
     cfg.inv_stick = ini_int("pad", "invert_camera_stick", 1);
     cfg.inv_trig  = ini_int("pad", "invert_camera_triggers", 1);
@@ -218,9 +225,10 @@ static void game_log_flush(void) {                     // repetições pendentes
     if (g_gl_rep) { logf_("jogo: (a anterior mais %d vez(es))", g_gl_rep); g_gl_rep = 0; }
 }
 static volatile LONG g_level_loads;                   // "Level %d Loaded" do jogo: zera o pico de nós por fase
+static volatile LONG g_level_num = -1;                // número da última fase carregada (tabela em 0x4cddc8)
 static void game_say(const char *tag, const char *fmt, const unsigned *args) {
     DWORD a = (DWORD)(size_t)fmt;
-    if (a == GA(0x4cec74)) InterlockedIncrement(&g_level_loads);              // "\nLevel %i Loaded, %s\n\n" (só 0x43696f)
+    if (a == GA(0x4cec74)) { InterlockedIncrement(&g_level_loads); g_level_num = (LONG)args[0]; }   // "\nLevel %i Loaded, %s\n\n" (só 0x43696f)
     if (a < 0x481000 || a >= 0x640000 || g_gl_n >= GAME_LOG_MAX) return;   // o jogo também chama 0x40ae00 com números
     EnterCriticalSection(&g_lock);
     int i, h = (int)((a >> 2) & 255);
@@ -1374,12 +1382,243 @@ static void va_frame_end(void) {                     // quadro com 3D e sem aque
     if (g_va_late == 1 || g_va_late == 100) logf_("menu Video: %ld quadro(s) com 3D sem limpar a profundidade (ajuste no fim do quadro)", g_va_late);
 }
 
+// imagem final (depois do antisserrilhado e dos efeitos), de baixo para cima, BGR com linhas de stride bytes
+static BYTE *frame_read(int w, int h, int stride) {
+    BYTE *px = malloc((size_t)stride * h);
+    if (!px) return NULL;
+    GLint rfb = 0, rb = 0, pa = 4;
+    if (x_BindFramebuffer) { glGetIntegerv(0x8CAA /* GL_READ_FRAMEBUFFER_BINDING */, &rfb); x_BindFramebuffer(GL_READ_FRAMEBUFFER_EXT, 0); }
+    glGetIntegerv(0x0C02 /* GL_READ_BUFFER */, &rb); glGetIntegerv(0x0D05 /* GL_PACK_ALIGNMENT */, &pa);
+    glReadBuffer(GL_BACK); glPixelStorei(0x0D05, 4);
+    glReadPixels(0, 0, w, h, 0x80E0 /* GL_BGR */, GL_UNSIGNED_BYTE, px);
+    glPixelStorei(0x0D05, pa); glReadBuffer((GLenum)rb);
+    if (x_BindFramebuffer) x_BindFramebuffer(GL_READ_FRAMEBUFFER_EXT, (GLuint)rfb);
+    return px;
+}
+// cópia reduzida (média dos pixels) em BMP de 24 bits
+static void bmp_small(const BYTE *px, int w, int h, int stride, int sw, int sh, const char *path) {
+    int ss = (sw * 3 + 3) & ~3;
+    BYTE *sp = calloc((size_t)ss, sh);
+    if (!sp) return;
+    for (int y = 0; y < sh; y++) for (int x = 0; x < sw; x++) {
+        int x0 = x * w / sw, x1 = (x + 1) * w / sw, y0 = y * h / sh, y1 = (y + 1) * h / sh, n = 0, a[3] = { 0, 0, 0 };
+        for (int yy = y0; yy < y1; yy++) for (int xx = x0; xx < x1; xx++, n++) { const BYTE *q = px + (size_t)yy * stride + xx * 3; a[0] += q[0]; a[1] += q[1]; a[2] += q[2]; }
+        BYTE *d = sp + (size_t)y * ss + x * 3; for (int c = 0; c < 3; c++) d[c] = (BYTE)(n ? a[c] / n : 0);
+    }
+    FILE *f = fopen(path, "wb");
+    if (f) {
+        BITMAPFILEHEADER fh = { 0x4d42, 0, 0, 0, sizeof(BITMAPFILEHEADER) + sizeof(BITMAPINFOHEADER) };
+        BITMAPINFOHEADER ih = { sizeof ih, sw, sh, 1, 24, BI_RGB, (DWORD)ss * sh, 2835, 2835, 0, 0 };
+        fh.bfSize = fh.bfOffBits + ih.biSizeImage;
+        fwrite(&fh, sizeof fh, 1, f); fwrite(&ih, sizeof ih, 1, f); fwrite(sp, 1, (size_t)ss * sh, f); fclose(f);
+    }
+    free(sp);
+}
+
+// ---------------------------------------------------------------- diagnóstico das cenas ([fix] scene_rec=1, só testes)
+// Nas fases de cena (CC*), uma imagem pequena a cada 200 ms em capturas\\cena_<fase>_<hora>\\ e, sempre, a fala no log:
+// estado [0x4d2902] (2 = abrir, 4 = tocando, 8 = trocar, 0 = parada), número [0x63bb7c] e o objeto do som em 0x5e5c00
+// (+0 formato da fonte, +0x50 voltas no buffer, +0x54 fim em bytes do buffer, +0x68 tamanho do buffer, +0x78
+// IDirectSoundBuffer, +0x7c chegou ao fim). Posição real = voltas x tamanho + cursor, em segundos pela frequência e o
+// formato do buffer.
+static void scene_speech_log(const char *why) {
+    BYTE *s = (BYTE *)(size_t)GA(0x5e5c00);
+    BYTE st = *(volatile BYTE *)(size_t)GA(0x4d2902), id = *(volatile BYTE *)(size_t)GA(0x63bb7c);
+    void *b = *(void **)(s + 0x78);
+    DWORD play = 0, wr = 0, freq = 0;
+    struct { WORD tag, nChannels; DWORD rate, bps; WORD nBlockAlign, wBitsPerSample, cb; } fmt; memset(&fmt, 0, sizeof fmt);
+    if (b) {
+        void **vt = *(void ***)b;
+        ((HRESULT (WINAPI *)(void *, DWORD *, DWORD *))vt[4])(b, &play, &wr);
+        ((HRESULT (WINAPI *)(void *, void *, DWORD, DWORD *))vt[5])(b, &fmt, sizeof fmt, NULL);
+        ((HRESULT (WINAPI *)(void *, DWORD *))vt[8])(b, &freq);
+    }
+    DWORD laps = *(DWORD *)(s + 0x50), end = *(DWORD *)(s + 0x54), size = *(DWORD *)(s + 0x68);
+    double pos = diag_audio_secs(laps * size + play, freq, fmt.nBlockAlign), len = diag_audio_secs(end, freq, fmt.nBlockAlign);
+    logf_("fala (%s): estado %d, fala %d, tocando %.2f de %.2f s | buffer %lu Hz %d canais %d bits, %lu bytes, voltas %lu, cursor %lu, fim %lu, chegou %lu"
+          " | fonte: tag %d, %d canais, %lu Hz, %lu B/s | +38 %lu +3c %u +44 %lu +48 %lu +4c %lu +60 %lu +6c %lu +74 %lu +80 %lu +84 %lu",
+          why, st, id, pos, len, freq, fmt.nChannels, fmt.wBitsPerSample, size, laps, play, end, *(DWORD *)(s + 0x7c),
+          *(WORD *)s, *(WORD *)(s + 2), *(DWORD *)(s + 4), *(DWORD *)(s + 8), *(DWORD *)(s + 0x38), *(WORD *)(s + 0x3c),
+          *(DWORD *)(s + 0x44), *(DWORD *)(s + 0x48), *(DWORD *)(s + 0x4c), *(DWORD *)(s + 0x60), *(DWORD *)(s + 0x6c),
+          *(DWORD *)(s + 0x74), *(DWORD *)(s + 0x80), *(DWORD *)(s + 0x84));
+}
+static void scene_rec_check(void) {
+    if (!g_scene_rec || !g_gl_on || g_winw < 640 || g_winh < 360) return;
+    static BYTE last_st = 0xff, last_id = 0xff; static DWORD last_fin = 0xffffffff;
+    BYTE st = *(volatile BYTE *)(size_t)GA(0x4d2902), id = *(volatile BYTE *)(size_t)GA(0x63bb7c);
+    DWORD fin = *(volatile DWORD *)(size_t)(GA(0x5e5c00) + 0x7c);
+    if (st != last_st || id != last_id || fin != last_fin) { last_st = st; last_id = id; last_fin = fin; scene_speech_log("mudou"); }
+    static LONG lvl = -2; static char dir[MAX_PATH]; static int n; static LARGE_INTEGER next, t0;
+    LARGE_INTEGER now, qf; QueryPerformanceCounter(&now); QueryPerformanceFrequency(&qf);
+    {   // tela preta (transições): 16x16 pixels do centro a cada 50 ms; anota quando começa e quanto durou
+        static LONGLONG bnext, bstart; static int black = -1;
+        if (now.QuadPart >= bnext) {
+            bnext = now.QuadPart + qf.QuadPart / 20;
+            BYTE c[16 * 16 * 3]; GLint rfb = 0, rb = 0, pa = 4;
+            if (x_BindFramebuffer) { glGetIntegerv(0x8CAA, &rfb); x_BindFramebuffer(GL_READ_FRAMEBUFFER_EXT, 0); }
+            glGetIntegerv(0x0C02, &rb); glGetIntegerv(0x0D05, &pa); glReadBuffer(GL_BACK); glPixelStorei(0x0D05, 1);
+            glReadPixels(g_winw / 2 - 8, g_winh / 2 - 8, 16, 16, 0x80E0, GL_UNSIGNED_BYTE, c);
+            glPixelStorei(0x0D05, pa); glReadBuffer((GLenum)rb);
+            if (x_BindFramebuffer) x_BindFramebuffer(GL_READ_FRAMEBUFFER_EXT, (GLuint)rfb);
+            int mx = 0; for (int i = 0; i < (int)sizeof c; i++) if (c[i] > mx) mx = c[i];
+            int b = mx < 12;
+            if (b != black) {
+                if (black == 1) logf_("tela preta: fim, durou %.2f s (fase %ld)", (double)(now.QuadPart - bstart) / qf.QuadPart, g_level_num);
+                else if (b) logf_("tela preta: comeco (fase %ld)", g_level_num);
+                black = b; bstart = now.QuadPart;
+            }
+        }
+    }
+    if (!diag_is_cutscene((int)g_level_num) || g_scene_rec != 1) { lvl = -2; return; }   // 2 = só o log, sem imagens
+    if (lvl != g_level_num) {                                    // cena nova: pasta nova
+        lvl = g_level_num; n = 0; next = now; t0 = now;
+        SYSTEMTIME tm; GetLocalTime(&tm);
+        snprintf(dir, sizeof dir, "%s\\capturas", g_dir); CreateDirectoryA(dir, NULL);
+        snprintf(dir, sizeof dir, "%s\\capturas\\cena_%02ld_%02d%02d%02d", g_dir, lvl, tm.wHour, tm.wMinute, tm.wSecond);
+        CreateDirectoryA(dir, NULL);
+        logf_("cena: fase %ld, quadros em %s", lvl, dir);
+    }
+    if (now.QuadPart < next.QuadPart || n >= 900) return;
+    next.QuadPart += qf.QuadPart / 5;
+    if (next.QuadPart < now.QuadPart) next.QuadPart = now.QuadPart + qf.QuadPart / 5;
+    int w = g_winw, h = g_winh, stride = (w * 3 + 3) & ~3;
+    BYTE *px = frame_read(w, h, stride);
+    if (!px) return;
+    char path[MAX_PATH]; snprintf(path, sizeof path, "%s\\%04d.bmp", dir, n);
+    bmp_small(px, w, h, stride, 640, 360, path);
+    free(px);
+    char why[48]; snprintf(why, sizeof why, "quadro %04d, %.2f s da cena", n, (double)(now.QuadPart - t0.QuadPart) / qf.QuadPart);
+    scene_speech_log(why);
+    n++;
+}
+static HDC g_swap_dc; static int g_swap_gdi;   // última troca do jogo (os quadros extras trocam do mesmo jeito)
+static LONGLONG qpc_freq(void) { static LONGLONG f; if (!f) { LARGE_INTEGER q; QueryPerformanceFrequency(&q); f = q.QuadPart; } return f; }
+static int patch_call(DWORD site_br, DWORD expect, void *fn);
+// ---------------------------------------------------------------- 0.18: transição das cenas como no PS1
+// Na troca de fase que envolve uma cena (transicao.c), a imagem da fase que sai escurece em 1 s antes de a próxima
+// carregar (bbfix_level_load) e a que entra clareia em 1 s (fade_frame, em cada quadro mostrado). A fala que o
+// roteiro para antes do fim do áudio (0x42a284) segue tocando até o fim de verdade.
+static LONGLONG g_open_t0 = -1;          // QPC do primeiro quadro da fase que está abrindo; -1 nenhuma; 0 a começar
+static LONGLONG g_speech_stop_at;        // QPC para parar a fala adiada (0 = nenhuma)
+static DWORD g_speech_stop_size;         // tamanho do arquivo da fala adiada (outra fala no lugar cancela)
+static void fade_draw(double a) {        // preto por cima da imagem final na janela
+    if (a <= 0.002 || !g_gl_on || g_winw <= 0 || g_winh <= 0) return;
+    GLint fb = 0;
+    if (x_BindFramebuffer) { glGetIntegerv(0x8CA6 /* GL_FRAMEBUFFER_BINDING */, &fb); x_BindFramebuffer(GL_FRAMEBUFFER_EXT, 0); }
+    glPushAttrib(GL_ALL_ATTRIB_BITS);
+    if (y_UseProgram) y_UseProgram(0);
+    glMatrixMode(GL_TEXTURE); glPushMatrix(); glLoadIdentity();
+    glMatrixMode(GL_PROJECTION); glPushMatrix(); glLoadIdentity();
+    glMatrixMode(GL_MODELVIEW); glPushMatrix(); glLoadIdentity();
+    glViewport(0, 0, g_winw, g_winh);
+    glDisable(GL_SCISSOR_TEST); glDisable(GL_DEPTH_TEST); glDisable(GL_STENCIL_TEST); glDisable(GL_ALPHA_TEST);
+    glDisable(GL_CULL_FACE); glDisable(GL_TEXTURE_2D); glDisable(GL_FOG); glDisable(GL_LIGHTING);
+    glColorMask(1, 1, 1, 1); glPolygonMode(GL_FRONT_AND_BACK, GL_FILL);
+    glEnable(GL_BLEND); glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    glColor4f(0, 0, 0, (GLfloat)(a > 1 ? 1 : a));
+    glBegin(GL_QUADS); glVertex2f(-1, -1); glVertex2f(1, -1); glVertex2f(1, 1); glVertex2f(-1, 1); glEnd();
+    glMatrixMode(GL_MODELVIEW); glPopMatrix();
+    glMatrixMode(GL_PROJECTION); glPopMatrix();
+    glMatrixMode(GL_TEXTURE); glPopMatrix();
+    glPopAttrib();
+    if (x_BindFramebuffer) x_BindFramebuffer(GL_FRAMEBUFFER_EXT, (GLuint)fb);
+}
+static void speech_stop_check(void) {    // fala adiada: para no fim de verdade (ou some se outra fala tomou o lugar)
+    if (!g_speech_stop_at) return;
+    BYTE *s = (BYTE *)(size_t)GA(0x5e5c00);
+    if (*(volatile BYTE *)(size_t)GA(0x4d2902) || *(DWORD *)(s + 0x20) != g_speech_stop_size) { g_speech_stop_at = 0; return; }
+    LARGE_INTEGER now; QueryPerformanceCounter(&now);
+    if (now.QuadPart < g_speech_stop_at) return;
+    g_speech_stop_at = 0;
+    ((void (__cdecl *)(void *))(size_t)GA(0x40d3e0))(s);
+    logf_("cenas: fala adiada parada no fim do audio");
+}
+static void __cdecl bbfix_speech_stop(void *sp) {   // 0x42a284: o roteiro para a fala (estado 0)
+    BYTE *s = sp; void *b = *(void **)(s + 0x78);
+    if (g_scene_fade && b && *(DWORD *)(s + 0x20)) {
+        if (g_speech_stop_at && *(DWORD *)(s + 0x20) == g_speech_stop_size) return;   // já adiada
+        DWORD play = 0, wr = 0, freq = 0; void **vt = *(void ***)b;
+        struct { WORD tag, ch; DWORD rate, bps; WORD align, bits, cb; } f; memset(&f, 0, sizeof f);
+        ((HRESULT (WINAPI *)(void *, DWORD *, DWORD *))vt[4])(b, &play, &wr);
+        ((HRESULT (WINAPI *)(void *, void *, DWORD, DWORD *))vt[5])(b, &f, sizeof f, NULL);
+        ((HRESULT (WINAPI *)(void *, DWORD *))vt[8])(b, &freq);
+        DWORD laps = *(DWORD *)(s + 0x50), size = *(DWORD *)(s + 0x68), end = *(DWORD *)(s + 0x54);
+        double left = tr_speech_left(laps * size + play, end, *(WORD *)(s + 2) == 1, *(DWORD *)(s + 0x84) != 0, freq, f.align, 1.5);
+        if (left > 0.03) {
+            LARGE_INTEGER now; QueryPerformanceCounter(&now);
+            g_speech_stop_at = now.QuadPart + (LONGLONG)((left - 0.02) * (double)qpc_freq());
+            g_speech_stop_size = *(DWORD *)(s + 0x20);
+            logf_("cenas: a fala ainda tinha %.2f s; termina antes de parar", left);
+            return;
+        }
+    }
+    g_speech_stop_at = 0;
+    ((void (__cdecl *)(void *))(size_t)GA(0x40d3e0))(sp);
+}
+static void fade_frame(void) {           // em cada quadro mostrado, depois da imagem final e antes da troca
+    speech_stop_check();
+    if (g_open_t0 < 0) return;
+    LARGE_INTEGER now; QueryPerformanceCounter(&now);
+    if (!g_open_t0) g_open_t0 = now.QuadPart;
+    double t = (double)(now.QuadPart - g_open_t0) / (double)qpc_freq();
+    if (t >= TR_FADE_S) { g_open_t0 = -1; return; }
+    fade_draw(tr_open_alpha(t));
+}
+static void swap_now(void) {
+    if (g_swap_gdi) r_SwapBuffersGdi(g_swap_dc); else r_wglSwapBuffers(g_swap_dc);
+    fbo_rebind();
+}
+static void scene_close(void) {          // a última imagem escurece em 1 s (no PS1, o CD carregando)
+    if (!g_gl_on || !g_swap_dc || !wglGetCurrentContext()) return;
+    LARGE_INTEGER t0, now; QueryPerformanceCounter(&t0);
+    int frames = 0;
+    for (;;) {
+        QueryPerformanceCounter(&now);
+        double t = (double)(now.QuadPart - t0.QuadPart) / (double)qpc_freq();
+        if (g_fbo_ok) fbo_present();
+        else { glClearColor(0, 0, 0, 1); glClear(GL_COLOR_BUFFER_BIT); }
+        fade_draw(tr_close_alpha(t));
+        speech_stop_check();
+        swap_now(); frames++;
+        if (t >= TR_FADE_S) break;
+        Sleep(1);
+    }
+    if (g_speech_stop_at) {                 // a fala acaba no preto, antes de a próxima fase carregar
+        while (g_speech_stop_at) {
+            if (g_fbo_ok) fbo_present();
+            fade_draw(1.0); swap_now(); speech_stop_check(); Sleep(5);
+        }
+    }
+    logf_("cenas: fechou em %d quadros", frames);
+}
+static int __cdecl bbfix_level_load(int level, int mem) {   // 0x434730(fase, memória): troca de fase
+    int nl = level & 0xffff, close = 0, open = 0;
+    if (g_scene_fade && tr_scene_change((int)g_level_num, nl, &close, &open)) {
+        if (*(volatile DWORD *)(size_t)GA(0x4d0800) != 1) close = 0;   // só dentro da fase (vindo do menu não há imagem)
+        if (close) scene_close();
+        logf_("cenas: troca %ld -> %d (fecha %d, abre %d)", g_level_num, nl, close, open);
+    }
+    int r = ((int (__cdecl *)(int, int))(size_t)GA(0x434730))(level, mem);
+    if (!r) g_level_num = nl;        // 0 = carregou ("Failed loading" se não); sem debug=1 não há a mensagem do jogo
+    if (g_scene_fade && open) g_open_t0 = 0;
+    return r;
+}
+static void install_scene_fade(void) {
+    if (!g_scene_fade) return;
+    int n = 0;
+    static const DWORD sites[] = { 0x4010c6, 0x436d59, 0x436d85 };
+    for (size_t i = 0; i < 3; i++) n += patch_call(sites[i], 0x434730, (void *)bbfix_level_load);
+    int sp = patch_call(0x42a284, 0x40d3e0, (void *)bbfix_speech_stop);
+    logf_("cenas: transicao como no PS1 (trocas de fase %d de 3, fala %d de 1)", n, sp);
+}
+
 // F12: captura da tela do jogo na resolução da janela, sem perdas (bin\capturas\*.bmp). Lê a imagem final
 // (depois do antisserrilhado e dos efeitos), antes da troca de buffers.
 static void shot_save(const char *suffix);
 static int g_shot_r;                 // debug com fps > 30: salvar também o próximo quadro extra (..._r.bmp)
 static char g_shot_base[MAX_PATH];   // nome da última captura do quadro do jogo, sem ".bmp"
 static void shot_check(void) {
+    scene_rec_check();
     static int prev;
     int down = (GetAsyncKeyState(VK_F12) & 0x8000) != 0;
     int fire = down && !prev; prev = down;
@@ -1395,15 +1634,8 @@ static void shot_check(void) {
 static void shot_save(const char *suffix) {
     if (!g_gl_on || g_winw <= 0 || g_winh <= 0) return;
     int w = g_winw, h = g_winh, stride = (w * 3 + 3) & ~3;
-    BYTE *px = malloc((size_t)stride * h);
+    BYTE *px = frame_read(w, h, stride);
     if (!px) return;
-    GLint rfb = 0, rb = 0, pa = 4;
-    if (x_BindFramebuffer) { glGetIntegerv(0x8CAA /* GL_READ_FRAMEBUFFER_BINDING */, &rfb); x_BindFramebuffer(GL_READ_FRAMEBUFFER_EXT, 0); }
-    glGetIntegerv(0x0C02 /* GL_READ_BUFFER */, &rb); glGetIntegerv(0x0D05 /* GL_PACK_ALIGNMENT */, &pa);
-    glReadBuffer(GL_BACK); glPixelStorei(0x0D05, 4);
-    glReadPixels(0, 0, w, h, 0x80E0 /* GL_BGR */, GL_UNSIGNED_BYTE, px);
-    glPixelStorei(0x0D05, pa); glReadBuffer((GLenum)rb);
-    if (x_BindFramebuffer) x_BindFramebuffer(GL_READ_FRAMEBUFFER_EXT, (GLuint)rfb);
     char dir[MAX_PATH], path[MAX_PATH];
     snprintf(dir, sizeof dir, "%s\\capturas", g_dir); CreateDirectoryA(dir, NULL);
     if (*suffix) snprintf(path, sizeof path, "%s%s.bmp", g_shot_base, suffix);
@@ -1430,27 +1662,11 @@ static void shot_save(const char *suffix) {
         }
     }
     if (cfg.debug && !*suffix && w >= 640 && h >= 360) {   // debug: cópia pequena (640x360) com nome fixo, para conferir rápido
-        int sw = 640, sh = 360, ss = sw * 3;
-        BYTE *sp = malloc((size_t)ss * sh);
-        if (sp) {
-            for (int y = 0; y < sh; y++) for (int x = 0; x < sw; x++) {
-                int x0 = x * w / sw, x1 = (x + 1) * w / sw, y0 = y * h / sh, y1 = (y + 1) * h / sh, n = 0, a[3] = { 0, 0, 0 };
-                for (int yy = y0; yy < y1; yy++) for (int xx = x0; xx < x1; xx++, n++) { const BYTE *q = px + (size_t)yy * stride + xx * 3; a[0] += q[0]; a[1] += q[1]; a[2] += q[2]; }
-                BYTE *d = sp + (size_t)y * ss + x * 3; for (int c = 0; c < 3; c++) d[c] = (BYTE)(n ? a[c] / n : 0);
-            }
-            snprintf(path, sizeof path, "%s\\ultima.bmp", dir);
-            if ((f = fopen(path, "wb")) != NULL) {
-                BITMAPFILEHEADER fh = { 0x4d42, 0, 0, 0, sizeof(BITMAPFILEHEADER) + sizeof(BITMAPINFOHEADER) };
-                BITMAPINFOHEADER ih = { sizeof ih, sw, sh, 1, 24, BI_RGB, (DWORD)ss * sh, 2835, 2835, 0, 0 };
-                fh.bfSize = fh.bfOffBits + ih.biSizeImage;
-                fwrite(&fh, sizeof fh, 1, f); fwrite(&ih, sizeof ih, 1, f); fwrite(sp, 1, (size_t)ss * sh, f); fclose(f);
-            }
-            free(sp);
-        }
+        snprintf(path, sizeof path, "%s\\ultima.bmp", dir);
+        bmp_small(px, w, h, stride, 640, 360, path);
     }
     free(px);
 }
-static HDC g_swap_dc; static int g_swap_gdi;   // última troca do jogo (os quadros extras trocam do mesmo jeito)
 static int ip_active(void);
 static int g_pacer_ran;      // a espera do jogo (0x415700) passou desde a última troca: estamos no laço da partida
 // com a interpolação ativa, o quadro do jogo não é mostrado: os quadros saem todos do mod (bbfix_pacer), 1 tick atrás
@@ -1462,8 +1678,8 @@ static int swap_skip(void) {
     return skip;
 }
 static void toon_live(void);
-static BOOL WINAPI h_wglSwapBuffers(HDC dc) { g_swap_dc = dc; g_swap_gdi = 0; if (swap_skip()) return TRUE; g_where = "volume"; toon_live(); g_where = "contorno e luz"; toon_frame(0); g_where = "pos-processamento"; fbo_present(); g_where = "captura"; shot_check(); g_where = "troca"; BOOL r = r_wglSwapBuffers(dc); fbo_rebind(); after_swap(); g_where = "jogo"; return r; }
-static BOOL WINAPI h_SwapBuffersGdi(HDC dc) { g_swap_dc = dc; g_swap_gdi = 1; if (swap_skip()) return TRUE; g_where = "volume"; toon_live(); g_where = "contorno e luz"; toon_frame(0); g_where = "pos-processamento"; fbo_present(); g_where = "captura"; shot_check(); g_where = "troca"; BOOL r = r_SwapBuffersGdi(dc); fbo_rebind(); after_swap(); g_where = "jogo"; return r; }
+static BOOL WINAPI h_wglSwapBuffers(HDC dc) { g_swap_dc = dc; g_swap_gdi = 0; if (swap_skip()) return TRUE; g_where = "volume"; toon_live(); g_where = "contorno e luz"; toon_frame(0); g_where = "pos-processamento"; fbo_present(); fade_frame(); g_where = "captura"; shot_check(); g_where = "troca"; BOOL r = r_wglSwapBuffers(dc); fbo_rebind(); after_swap(); g_where = "jogo"; return r; }
+static BOOL WINAPI h_SwapBuffersGdi(HDC dc) { g_swap_dc = dc; g_swap_gdi = 1; if (swap_skip()) return TRUE; g_where = "volume"; toon_live(); g_where = "contorno e luz"; toon_frame(0); g_where = "pos-processamento"; fbo_present(); fade_frame(); g_where = "captura"; shot_check(); g_where = "troca"; BOOL r = r_SwapBuffersGdi(dc); fbo_rebind(); after_swap(); g_where = "jogo"; return r; }
 
 // ----- MSAA: escolhe um formato multisample via WGL_ARB_pixel_format com um contexto temporário
 #define WGL_DRAW_TO_WINDOW_ARB 0x2001
@@ -4063,7 +4279,7 @@ static void toon_live(void) {
 static int g_extra_off;   // debug: F3 desliga os quadros extras
 static void present_extra(void) {
     g_where = "contorno e luz (extra)"; toon_frame(g_toon_interp);
-    g_where = "pos-processamento (extra)"; fbo_present();
+    g_where = "pos-processamento (extra)"; fbo_present(); fade_frame();
     if (g_shot_r) { g_shot_r = 0; shot_save("_r"); }
     else shot_check();
     if (g_swap_gdi) r_SwapBuffersGdi(g_swap_dc); else r_wglSwapBuffers(g_swap_dc);
@@ -8180,6 +8396,7 @@ static void init(HMODULE self) {
     logf_("config: aspect=%d msaa=%d vsync=%d xinput=%d unlock_dinput_joystick=%d fps=%d", cfg.aspect, cfg.msaa, cfg.vsync, cfg.xinput, cfg.unlock_joy, cfg.fps);
     rec_init();
     install_pacer();
+    install_scene_fade();
     install_tags();
 }
 
