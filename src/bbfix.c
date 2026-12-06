@@ -1451,7 +1451,26 @@ static void scene_rec_check(void) {
     if (st != last_st || id != last_id || fin != last_fin) { last_st = st; last_id = id; last_fin = fin; scene_speech_log("mudou"); }
     static LONG lvl = -2; static char dir[MAX_PATH]; static int n; static LARGE_INTEGER next, t0;
     LARGE_INTEGER now, qf; QueryPerformanceCounter(&now); QueryPerformanceFrequency(&qf);
-    if (!diag_is_cutscene((int)g_level_num)) { lvl = -2; return; }
+    {   // tela preta (transições): 16x16 pixels do centro a cada 50 ms; anota quando começa e quanto durou
+        static LONGLONG bnext, bstart; static int black = -1;
+        if (now.QuadPart >= bnext) {
+            bnext = now.QuadPart + qf.QuadPart / 20;
+            BYTE c[16 * 16 * 3]; GLint rfb = 0, rb = 0, pa = 4;
+            if (x_BindFramebuffer) { glGetIntegerv(0x8CAA, &rfb); x_BindFramebuffer(GL_READ_FRAMEBUFFER_EXT, 0); }
+            glGetIntegerv(0x0C02, &rb); glGetIntegerv(0x0D05, &pa); glReadBuffer(GL_BACK); glPixelStorei(0x0D05, 1);
+            glReadPixels(g_winw / 2 - 8, g_winh / 2 - 8, 16, 16, 0x80E0, GL_UNSIGNED_BYTE, c);
+            glPixelStorei(0x0D05, pa); glReadBuffer((GLenum)rb);
+            if (x_BindFramebuffer) x_BindFramebuffer(GL_READ_FRAMEBUFFER_EXT, (GLuint)rfb);
+            int mx = 0; for (int i = 0; i < (int)sizeof c; i++) if (c[i] > mx) mx = c[i];
+            int b = mx < 12;
+            if (b != black) {
+                if (black == 1) logf_("tela preta: fim, durou %.2f s (fase %ld)", (double)(now.QuadPart - bstart) / qf.QuadPart, g_level_num);
+                else if (b) logf_("tela preta: comeco (fase %ld)", g_level_num);
+                black = b; bstart = now.QuadPart;
+            }
+        }
+    }
+    if (!diag_is_cutscene((int)g_level_num) || g_scene_rec != 1) { lvl = -2; return; }   // 2 = só o log, sem imagens
     if (lvl != g_level_num) {                                    // cena nova: pasta nova
         lvl = g_level_num; n = 0; next = now; t0 = now;
         SYSTEMTIME tm; GetLocalTime(&tm);
