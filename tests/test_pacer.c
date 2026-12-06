@@ -66,7 +66,25 @@ static void test_slow_window(void) {
     CHECK(pacer_slow_window(1, 1, 1, 1, 26.5) == 0);
 }
 
+// cenas no ritmo do PS1: os quatro valores do tempo do jogo (0x415560) com o tick esticado
+static void test_cutscene_ticks(void) {
+    PACER_TICK base = { TPF, -TPF, TPF / 2, -30 * TPF }, out;
+    pacer_tick_scale(&base, 100, &out);                     // 100% = o jogo original
+    CHECK(out.period == TPF && out.neg_period == -TPF && out.half == TPF / 2 && out.neg_30 == -30 * TPF);
+    pacer_tick_scale(&base, 50, &out);                      // 50% = 15 ticks por segundo: tudo em dobro
+    CHECK(out.period == 2 * TPF && out.neg_period == -2 * TPF && out.half == TPF && out.neg_30 == -60 * TPF);
+    pacer_tick_scale(&base, 75, &out);
+    CHECK(out.period == TPF * 100 / 75 && out.neg_period == -out.period && out.half == out.period / 2 && out.neg_30 == -30 * out.period);
+    pacer_tick_scale(&base, 0, &out);                       // fora da faixa: fica o original
+    CHECK(out.period == TPF);
+    pacer_tick_scale(&base, 150, &out);                     // acelerar não: no máximo 100%
+    CHECK(out.period == TPF);
+    pacer_tick_scale(&base, 10, &out);                      // no mínimo 25% (4 vezes mais lento)
+    CHECK(out.period == 4 * TPF);
+}
+
 int main(void) {
+    test_cutscene_ticks();
     test_slow_window();
     test_fps();
     test_period();

@@ -64,6 +64,8 @@ static struct {
     int enabled, log_gl, aspect, msaa, vsync, xinput, unlock_joy, a_enter, deadzone, cam_stick, swap_ab, language, game_res, background, debug, inv_stick, inv_trig, draw_dist, ssaa, mipmaps, aniso, actor_dist, auto_quality, lod_dist, force_gl, dump_tex, hd_tex, pad_prompts, menu_fill, hires_menu, menu_pad, menu_hd, center_menus, hud_hd, hud_shadow, fps, fps_jump, toon_outline, toon_width, toon_strength, toon_volume, toon_rim, toon_contact, toon_contact_r, toon_bounce, video_scene, keep_logs, hd_scene, stable_brightness, model_fix;
 } cfg = { 1, 1, 2, 4, 1, 1, 0, 1, 30, 1, 0, -1, 1, 1, 0, 1, 1, 400, 2, 1, 16, 200, 1, 400, 1, 0, 1, 2, 1, 1, 1, 1, 1, 1, 45, 0, 500, 1, 2, 85, 60, 30, 60, 120, 40, 1, 30, 1, 1, 1 };
 static int g_scene_rec;   // [fix] scene_rec=1: diagnóstico das cenas (quadros e fala no log), só para testes
+static int g_speech_fix;   // [fix] speech_fix=1: falas mono a 44100 Hz (o PC toca a 22050, na metade da velocidade)
+static int g_cut_speed = 100;   // [fix] cutscene_speed: ticks por segundo das fases de cena, em % dos 30 do jogo
 // pós-processamento [postfx]: valores em %
 static struct { int on, bloom, threshold, sharpen, saturation, contrast, vignette, brightness; } fx = { 1, 25, 70, 40, 110, 105, 20, 100 };
 
@@ -123,6 +125,8 @@ static void load_config(void) {
     cfg.background = ini_int("video", "background", 1);
     cfg.debug     = ini_int("fix", "debug", 0);
     g_scene_rec   = ini_int("fix", "scene_rec", 0);
+    g_cut_speed   = ini_int("fix", "cutscene_speed", 100);
+    g_speech_fix  = ini_int("fix", "speech_fix", 0);
     cfg.center_menus = ini_int("game", "center_menus", 1);
     cfg.inv_stick = ini_int("pad", "invert_camera_stick", 1);
     cfg.inv_trig  = ini_int("pad", "invert_camera_triggers", 1);
@@ -4158,7 +4162,29 @@ static double ip_alpha_now(void) {                     // posição entre A e B,
     double span = (double)(g_show_t - g_prev_t);
     return span > 0 ? (double)(now.QuadPart - g_show_t) / span : 1;
 }
+// Cenas (CC*) no ritmo do PS1: no PC o roteiro das cenas anda a 30 ticks/s e termina na metade da fala (a fala toca
+// em tempo real e o roteiro a corta). Com cutscene_speed < 100, nas fases de cena o tick do jogo estica (os quatro
+// valores de 0x415560) e volta ao original fora delas. O jogo pode recalcular os valores: então eles viram a nova base.
+static LONGLONG qpc_freq(void) { static LONGLONG f; if (!f) { LARGE_INTEGER q; QueryPerformanceFrequency(&q); f = q.QuadPart; } return f; }
+static void cut_ticks_update(void) {
+    static PACER_TICK base, cur; static int scaled = -1;
+    volatile LONGLONG *p = (volatile LONGLONG *)(size_t)GA(0x639af0), *np = (volatile LONGLONG *)(size_t)GA(0x639b20),
+                      *hf = (volatile LONGLONG *)(size_t)GA(0x639ad8), *n30 = (volatile LONGLONG *)(size_t)GA(0x639af8);
+    int want = g_cut_speed > 0 && g_cut_speed < 100 && diag_is_cutscene((int)g_level_num);
+    if (scaled != 1 || *p != cur.period) { base.period = *p; base.neg_period = *np; base.half = *hf; base.neg_30 = *n30; }
+    if (want) {
+        pacer_tick_scale(&base, g_cut_speed, &cur);
+        if (*p != cur.period) { *p = cur.period; *np = cur.neg_period; *hf = cur.half; *n30 = cur.neg_30; }
+        if (scaled != 1) logf_("cenas: fase %ld a %d%% do ritmo (tick de %.1f ms)", g_level_num, g_cut_speed, 1000.0 * (double)cur.period / (double)qpc_freq());
+        scaled = 1;
+    } else {
+        if (scaled == 1) { *p = base.period; *np = base.neg_period; *hf = base.half; *n30 = base.neg_30; logf_("cenas: fase %ld no ritmo original", g_level_num); }
+        scaled = 0;
+    }
+}
 static void __cdecl bbfix_pacer(void) {
+    cut_ticks_update();
+    if (!g_extra_on) { ((void (*)(void))GA(0x415700))(); return; }   // só o ritmo das cenas (fps=30): a espera do jogo
     g_pacer_ran = 1;
     if (ip_active()) {                                   // etapa 2: quadro logo agora e os da grade, interpolados
         static LONGLONG g0, freq, period;
@@ -4402,11 +4428,21 @@ static void install_model_fix(void) {
     for (size_t i = 0; i < 4; i++) n += patch_call(load[i], 0x404c30, (void *)bbfix_load_mat);
     logf_("matriz dos modelos sem estouro: %d de 8 chamadas", n);
 }
+// Falas: o arquivo .xa é ADPCM IMA mono declarado a 44100 Hz (formato da fonte em 0x481c98) e cada amostra vai duas
+// vezes para o buffer estéreo de 44100 Hz; mas, para fonte mono, 0x40d3b6 baixa o buffer para 22050 Hz
+// (SetFrequency 0x5622), e a fala toca na metade da velocidade, uma oitava abaixo. Os roteiros das cenas foram feitos
+// para a fala a 44100: a cena acaba na metade da fala e a corta. speech_fix=1 deixa o buffer em 44100.
+static void install_speech_fix(void) {
+    if (!g_speech_fix) return;
+    if (patch_bytes(0x40d3b9, "\x68\x22\x56\x00\x00", 5, "\x68\x44\xac\x00\x00")) logf_("falas: mono a 44100 Hz");
+}
 static void install_pacer(void) {
-    if (!g_rec_on || !g_extra_on) return;
+    int cut = g_cut_speed > 0 && g_cut_speed < 100;
+    if ((!g_rec_on || !g_extra_on) && !cut) return;
     char r[5]; DWORD rel = (DWORD)(ULONG_PTR)bbfix_pacer - (GA(0x4013a1) + 5);
     r[0] = (char)0xE8; memcpy(r + 1, &rel, 4);
     if (!patch_bytes(0x4013a1, "\xE8\x5A\x43\x01\x00", 5, r)) { g_rec_on = 0; logf_("fps: chamada da espera do jogo nao encontrada, usando 30"); }
+    else if (cut) logf_("cenas: fases de cena a %d%% do ritmo do jogo", g_cut_speed);
 }
 
 #define H(name) { #name, (void **)&r_##name, (void *)h_##name }
@@ -8254,6 +8290,7 @@ static void init(HMODULE self) {
     logf_("config: aspect=%d msaa=%d vsync=%d xinput=%d unlock_dinput_joystick=%d fps=%d", cfg.aspect, cfg.msaa, cfg.vsync, cfg.xinput, cfg.unlock_joy, cfg.fps);
     rec_init();
     install_pacer();
+    install_speech_fix();
     install_tags();
 }
 
