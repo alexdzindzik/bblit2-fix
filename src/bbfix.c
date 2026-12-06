@@ -1599,6 +1599,7 @@ static int __cdecl bbfix_level_load(int level, int mem) {   // 0x434730(fase, me
         logf_("cenas: troca %ld -> %d (fecha %d, abre %d)", g_level_num, nl, close, open);
     }
     int r = ((int (__cdecl *)(int, int))(size_t)GA(0x434730))(level, mem);
+    if (!r) g_level_num = nl;        // 0 = carregou ("Failed loading" se não); sem debug=1 não há a mensagem do jogo
     if (g_scene_fade && open) g_open_t0 = 0;
     return r;
 }
