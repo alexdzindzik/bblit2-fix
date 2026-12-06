@@ -23,3 +23,10 @@ int diag_pool_used(const uint8_t *base, int count, int stride, int flag_off) {
     }
     return used;
 }
+
+int diag_is_cutscene(int n) { return n == 67 || (n >= 83 && n <= 93); }
+
+double diag_audio_secs(unsigned bytes, unsigned freq, unsigned align) {
+    if (!freq || !align) return -1.0;
+    return (double)bytes / ((double)freq * align);
+}

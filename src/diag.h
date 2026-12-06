@@ -9,4 +9,8 @@ int diag_stall_report(int stalled_s);
 int diag_ret_addrs(const uint32_t *stk, int n, int (*is_code)(uint32_t v, void *ctx), void *ctx, uint32_t *out, int max);
 // quantas das count entradas (de stride bytes) estão em uso: bit 0 da palavra em flag_off desligado; -1 sem pool
 int diag_pool_used(const uint8_t *base, int count, int stride, int flag_off);
+// 1 se a fase n é uma cena (CCERACUT = 67, CCINTRO..CREDITS = 83..93, na tabela de fases do jogo em 0x4cddc8)
+int diag_is_cutscene(int n);
+// segundos de som em bytes de um buffer DirectSound tocado a freq quadros/s com align bytes por quadro; -1 sem formato
+double diag_audio_secs(unsigned bytes, unsigned freq, unsigned align);
 #endif

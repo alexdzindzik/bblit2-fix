@@ -43,7 +43,9 @@
 #include "lang.h"
 #include "addr_int.h"
 
+#ifndef FIX_VERSION
 #define FIX_VERSION "0.17"
+#endif
 
 // ---------------------------------------------------------------- versões do bblit2.exe
 // Todos os endereços do jogo no mod são os do executável brasileiro. Com o internacional (inglês e outros 5 idiomas,
@@ -61,6 +63,7 @@ static unsigned ga_map(unsigned a) {
 static struct {
     int enabled, log_gl, aspect, msaa, vsync, xinput, unlock_joy, a_enter, deadzone, cam_stick, swap_ab, language, game_res, background, debug, inv_stick, inv_trig, draw_dist, ssaa, mipmaps, aniso, actor_dist, auto_quality, lod_dist, force_gl, dump_tex, hd_tex, pad_prompts, menu_fill, hires_menu, menu_pad, menu_hd, center_menus, hud_hd, hud_shadow, fps, fps_jump, toon_outline, toon_width, toon_strength, toon_volume, toon_rim, toon_contact, toon_contact_r, toon_bounce, video_scene, keep_logs, hd_scene, stable_brightness, model_fix;
 } cfg = { 1, 1, 2, 4, 1, 1, 0, 1, 30, 1, 0, -1, 1, 1, 0, 1, 1, 400, 2, 1, 16, 200, 1, 400, 1, 0, 1, 2, 1, 1, 1, 1, 1, 1, 45, 0, 500, 1, 2, 85, 60, 30, 60, 120, 40, 1, 30, 1, 1, 1 };
+static int g_scene_rec;   // [fix] scene_rec=1: diagnóstico das cenas (quadros e fala no log), só para testes
 // pós-processamento [postfx]: valores em %
 static struct { int on, bloom, threshold, sharpen, saturation, contrast, vignette, brightness; } fx = { 1, 25, 70, 40, 110, 105, 20, 100 };
 
@@ -119,6 +122,7 @@ static void load_config(void) {
     cfg.game_res  = ini_int("video", "native_res", 1);
     cfg.background = ini_int("video", "background", 1);
     cfg.debug     = ini_int("fix", "debug", 0);
+    g_scene_rec   = ini_int("fix", "scene_rec", 0);
     cfg.center_menus = ini_int("game", "center_menus", 1);
     cfg.inv_stick = ini_int("pad", "invert_camera_stick", 1);
     cfg.inv_trig  = ini_int("pad", "invert_camera_triggers", 1);
@@ -218,9 +222,10 @@ static void game_log_flush(void) {                     // repetições pendentes
     if (g_gl_rep) { logf_("jogo: (a anterior mais %d vez(es))", g_gl_rep); g_gl_rep = 0; }
 }
 static volatile LONG g_level_loads;                   // "Level %d Loaded" do jogo: zera o pico de nós por fase
+static volatile LONG g_level_num = -1;                // número da última fase carregada (tabela em 0x4cddc8)
 static void game_say(const char *tag, const char *fmt, const unsigned *args) {
     DWORD a = (DWORD)(size_t)fmt;
-    if (a == GA(0x4cec74)) InterlockedIncrement(&g_level_loads);              // "\nLevel %i Loaded, %s\n\n" (só 0x43696f)
+    if (a == GA(0x4cec74)) { InterlockedIncrement(&g_level_loads); g_level_num = (LONG)args[0]; }   // "\nLevel %i Loaded, %s\n\n" (só 0x43696f)
     if (a < 0x481000 || a >= 0x640000 || g_gl_n >= GAME_LOG_MAX) return;   // o jogo também chama 0x40ae00 com números
     EnterCriticalSection(&g_lock);
     int i, h = (int)((a >> 2) & 255);
@@ -1374,12 +1379,103 @@ static void va_frame_end(void) {                     // quadro com 3D e sem aque
     if (g_va_late == 1 || g_va_late == 100) logf_("menu Video: %ld quadro(s) com 3D sem limpar a profundidade (ajuste no fim do quadro)", g_va_late);
 }
 
+// imagem final (depois do antisserrilhado e dos efeitos), de baixo para cima, BGR com linhas de stride bytes
+static BYTE *frame_read(int w, int h, int stride) {
+    BYTE *px = malloc((size_t)stride * h);
+    if (!px) return NULL;
+    GLint rfb = 0, rb = 0, pa = 4;
+    if (x_BindFramebuffer) { glGetIntegerv(0x8CAA /* GL_READ_FRAMEBUFFER_BINDING */, &rfb); x_BindFramebuffer(GL_READ_FRAMEBUFFER_EXT, 0); }
+    glGetIntegerv(0x0C02 /* GL_READ_BUFFER */, &rb); glGetIntegerv(0x0D05 /* GL_PACK_ALIGNMENT */, &pa);
+    glReadBuffer(GL_BACK); glPixelStorei(0x0D05, 4);
+    glReadPixels(0, 0, w, h, 0x80E0 /* GL_BGR */, GL_UNSIGNED_BYTE, px);
+    glPixelStorei(0x0D05, pa); glReadBuffer((GLenum)rb);
+    if (x_BindFramebuffer) x_BindFramebuffer(GL_READ_FRAMEBUFFER_EXT, (GLuint)rfb);
+    return px;
+}
+// cópia reduzida (média dos pixels) em BMP de 24 bits
+static void bmp_small(const BYTE *px, int w, int h, int stride, int sw, int sh, const char *path) {
+    int ss = (sw * 3 + 3) & ~3;
+    BYTE *sp = calloc((size_t)ss, sh);
+    if (!sp) return;
+    for (int y = 0; y < sh; y++) for (int x = 0; x < sw; x++) {
+        int x0 = x * w / sw, x1 = (x + 1) * w / sw, y0 = y * h / sh, y1 = (y + 1) * h / sh, n = 0, a[3] = { 0, 0, 0 };
+        for (int yy = y0; yy < y1; yy++) for (int xx = x0; xx < x1; xx++, n++) { const BYTE *q = px + (size_t)yy * stride + xx * 3; a[0] += q[0]; a[1] += q[1]; a[2] += q[2]; }
+        BYTE *d = sp + (size_t)y * ss + x * 3; for (int c = 0; c < 3; c++) d[c] = (BYTE)(n ? a[c] / n : 0);
+    }
+    FILE *f = fopen(path, "wb");
+    if (f) {
+        BITMAPFILEHEADER fh = { 0x4d42, 0, 0, 0, sizeof(BITMAPFILEHEADER) + sizeof(BITMAPINFOHEADER) };
+        BITMAPINFOHEADER ih = { sizeof ih, sw, sh, 1, 24, BI_RGB, (DWORD)ss * sh, 2835, 2835, 0, 0 };
+        fh.bfSize = fh.bfOffBits + ih.biSizeImage;
+        fwrite(&fh, sizeof fh, 1, f); fwrite(&ih, sizeof ih, 1, f); fwrite(sp, 1, (size_t)ss * sh, f); fclose(f);
+    }
+    free(sp);
+}
+
+// ---------------------------------------------------------------- diagnóstico das cenas ([fix] scene_rec=1, só testes)
+// Nas fases de cena (CC*), uma imagem pequena a cada 200 ms em capturas\\cena_<fase>_<hora>\\ e, sempre, a fala no log:
+// estado [0x4d2902] (2 = abrir, 4 = tocando, 8 = trocar, 0 = parada), número [0x63bb7c] e o objeto do som em 0x5e5c00
+// (+0 formato da fonte, +0x50 voltas no buffer, +0x54 fim em bytes do buffer, +0x68 tamanho do buffer, +0x78
+// IDirectSoundBuffer, +0x7c chegou ao fim). Posição real = voltas x tamanho + cursor, em segundos pela frequência e o
+// formato do buffer.
+static void scene_speech_log(const char *why) {
+    BYTE *s = (BYTE *)(size_t)GA(0x5e5c00);
+    BYTE st = *(volatile BYTE *)(size_t)GA(0x4d2902), id = *(volatile BYTE *)(size_t)GA(0x63bb7c);
+    void *b = *(void **)(s + 0x78);
+    DWORD play = 0, wr = 0, freq = 0;
+    struct { WORD tag, nChannels; DWORD rate, bps; WORD nBlockAlign, wBitsPerSample, cb; } fmt; memset(&fmt, 0, sizeof fmt);
+    if (b) {
+        void **vt = *(void ***)b;
+        ((HRESULT (WINAPI *)(void *, DWORD *, DWORD *))vt[4])(b, &play, &wr);
+        ((HRESULT (WINAPI *)(void *, void *, DWORD, DWORD *))vt[5])(b, &fmt, sizeof fmt, NULL);
+        ((HRESULT (WINAPI *)(void *, DWORD *))vt[8])(b, &freq);
+    }
+    DWORD laps = *(DWORD *)(s + 0x50), end = *(DWORD *)(s + 0x54), size = *(DWORD *)(s + 0x68);
+    double pos = diag_audio_secs(laps * size + play, freq, fmt.nBlockAlign), len = diag_audio_secs(end, freq, fmt.nBlockAlign);
+    logf_("fala (%s): estado %d, fala %d, tocando %.2f de %.2f s | buffer %lu Hz %d canais %d bits, %lu bytes, voltas %lu, cursor %lu, fim %lu, chegou %lu"
+          " | fonte: tag %d, %d canais, %lu Hz, %lu B/s | +38 %lu +3c %u +44 %lu +48 %lu +4c %lu +60 %lu +6c %lu +74 %lu +80 %lu +84 %lu",
+          why, st, id, pos, len, freq, fmt.nChannels, fmt.wBitsPerSample, size, laps, play, end, *(DWORD *)(s + 0x7c),
+          *(WORD *)s, *(WORD *)(s + 2), *(DWORD *)(s + 4), *(DWORD *)(s + 8), *(DWORD *)(s + 0x38), *(WORD *)(s + 0x3c),
+          *(DWORD *)(s + 0x44), *(DWORD *)(s + 0x48), *(DWORD *)(s + 0x4c), *(DWORD *)(s + 0x60), *(DWORD *)(s + 0x6c),
+          *(DWORD *)(s + 0x74), *(DWORD *)(s + 0x80), *(DWORD *)(s + 0x84));
+}
+static void scene_rec_check(void) {
+    if (!g_scene_rec || !g_gl_on || g_winw < 640 || g_winh < 360) return;
+    static BYTE last_st = 0xff, last_id = 0xff; static DWORD last_fin = 0xffffffff;
+    BYTE st = *(volatile BYTE *)(size_t)GA(0x4d2902), id = *(volatile BYTE *)(size_t)GA(0x63bb7c);
+    DWORD fin = *(volatile DWORD *)(size_t)(GA(0x5e5c00) + 0x7c);
+    if (st != last_st || id != last_id || fin != last_fin) { last_st = st; last_id = id; last_fin = fin; scene_speech_log("mudou"); }
+    static LONG lvl = -2; static char dir[MAX_PATH]; static int n; static LARGE_INTEGER next, t0;
+    LARGE_INTEGER now, qf; QueryPerformanceCounter(&now); QueryPerformanceFrequency(&qf);
+    if (!diag_is_cutscene((int)g_level_num)) { lvl = -2; return; }
+    if (lvl != g_level_num) {                                    // cena nova: pasta nova
+        lvl = g_level_num; n = 0; next = now; t0 = now;
+        SYSTEMTIME tm; GetLocalTime(&tm);
+        snprintf(dir, sizeof dir, "%s\\capturas", g_dir); CreateDirectoryA(dir, NULL);
+        snprintf(dir, sizeof dir, "%s\\capturas\\cena_%02ld_%02d%02d%02d", g_dir, lvl, tm.wHour, tm.wMinute, tm.wSecond);
+        CreateDirectoryA(dir, NULL);
+        logf_("cena: fase %ld, quadros em %s", lvl, dir);
+    }
+    if (now.QuadPart < next.QuadPart || n >= 900) return;
+    next.QuadPart += qf.QuadPart / 5;
+    if (next.QuadPart < now.QuadPart) next.QuadPart = now.QuadPart + qf.QuadPart / 5;
+    int w = g_winw, h = g_winh, stride = (w * 3 + 3) & ~3;
+    BYTE *px = frame_read(w, h, stride);
+    if (!px) return;
+    char path[MAX_PATH]; snprintf(path, sizeof path, "%s\\%04d.bmp", dir, n);
+    bmp_small(px, w, h, stride, 640, 360, path);
+    free(px);
+    char why[48]; snprintf(why, sizeof why, "quadro %04d, %.2f s da cena", n, (double)(now.QuadPart - t0.QuadPart) / qf.QuadPart);
+    scene_speech_log(why);
+    n++;
+}
 // F12: captura da tela do jogo na resolução da janela, sem perdas (bin\capturas\*.bmp). Lê a imagem final
 // (depois do antisserrilhado e dos efeitos), antes da troca de buffers.
 static void shot_save(const char *suffix);
 static int g_shot_r;                 // debug com fps > 30: salvar também o próximo quadro extra (..._r.bmp)
 static char g_shot_base[MAX_PATH];   // nome da última captura do quadro do jogo, sem ".bmp"
 static void shot_check(void) {
+    scene_rec_check();
     static int prev;
     int down = (GetAsyncKeyState(VK_F12) & 0x8000) != 0;
     int fire = down && !prev; prev = down;
@@ -1395,15 +1491,8 @@ static void shot_check(void) {
 static void shot_save(const char *suffix) {
     if (!g_gl_on || g_winw <= 0 || g_winh <= 0) return;
     int w = g_winw, h = g_winh, stride = (w * 3 + 3) & ~3;
-    BYTE *px = malloc((size_t)stride * h);
+    BYTE *px = frame_read(w, h, stride);
     if (!px) return;
-    GLint rfb = 0, rb = 0, pa = 4;
-    if (x_BindFramebuffer) { glGetIntegerv(0x8CAA /* GL_READ_FRAMEBUFFER_BINDING */, &rfb); x_BindFramebuffer(GL_READ_FRAMEBUFFER_EXT, 0); }
-    glGetIntegerv(0x0C02 /* GL_READ_BUFFER */, &rb); glGetIntegerv(0x0D05 /* GL_PACK_ALIGNMENT */, &pa);
-    glReadBuffer(GL_BACK); glPixelStorei(0x0D05, 4);
-    glReadPixels(0, 0, w, h, 0x80E0 /* GL_BGR */, GL_UNSIGNED_BYTE, px);
-    glPixelStorei(0x0D05, pa); glReadBuffer((GLenum)rb);
-    if (x_BindFramebuffer) x_BindFramebuffer(GL_READ_FRAMEBUFFER_EXT, (GLuint)rfb);
     char dir[MAX_PATH], path[MAX_PATH];
     snprintf(dir, sizeof dir, "%s\\capturas", g_dir); CreateDirectoryA(dir, NULL);
     if (*suffix) snprintf(path, sizeof path, "%s%s.bmp", g_shot_base, suffix);
@@ -1430,23 +1519,8 @@ static void shot_save(const char *suffix) {
         }
     }
     if (cfg.debug && !*suffix && w >= 640 && h >= 360) {   // debug: cópia pequena (640x360) com nome fixo, para conferir rápido
-        int sw = 640, sh = 360, ss = sw * 3;
-        BYTE *sp = malloc((size_t)ss * sh);
-        if (sp) {
-            for (int y = 0; y < sh; y++) for (int x = 0; x < sw; x++) {
-                int x0 = x * w / sw, x1 = (x + 1) * w / sw, y0 = y * h / sh, y1 = (y + 1) * h / sh, n = 0, a[3] = { 0, 0, 0 };
-                for (int yy = y0; yy < y1; yy++) for (int xx = x0; xx < x1; xx++, n++) { const BYTE *q = px + (size_t)yy * stride + xx * 3; a[0] += q[0]; a[1] += q[1]; a[2] += q[2]; }
-                BYTE *d = sp + (size_t)y * ss + x * 3; for (int c = 0; c < 3; c++) d[c] = (BYTE)(n ? a[c] / n : 0);
-            }
-            snprintf(path, sizeof path, "%s\\ultima.bmp", dir);
-            if ((f = fopen(path, "wb")) != NULL) {
-                BITMAPFILEHEADER fh = { 0x4d42, 0, 0, 0, sizeof(BITMAPFILEHEADER) + sizeof(BITMAPINFOHEADER) };
-                BITMAPINFOHEADER ih = { sizeof ih, sw, sh, 1, 24, BI_RGB, (DWORD)ss * sh, 2835, 2835, 0, 0 };
-                fh.bfSize = fh.bfOffBits + ih.biSizeImage;
-                fwrite(&fh, sizeof fh, 1, f); fwrite(&ih, sizeof ih, 1, f); fwrite(sp, 1, (size_t)ss * sh, f); fclose(f);
-            }
-            free(sp);
-        }
+        snprintf(path, sizeof path, "%s\\ultima.bmp", dir);
+        bmp_small(px, w, h, stride, 640, 360, path);
     }
     free(px);
 }

@@ -46,6 +46,18 @@ int main(void) {
     CHECK(diag_pool_used(NULL, 5, 0x78, 4) == -1);
     CHECK(diag_pool_used(pool, 0, 0x78, 4) == -1);
 
+    // fases de cena: CCERACUT (67) e CCINTRO..CREDITS (83..93); o resto é jogo ou menu
+    CHECK(diag_is_cutscene(67));
+    CHECK(diag_is_cutscene(83) && diag_is_cutscene(85) && diag_is_cutscene(93));
+    CHECK(!diag_is_cutscene(66) && !diag_is_cutscene(68) && !diag_is_cutscene(82) && !diag_is_cutscene(94));
+    CHECK(!diag_is_cutscene(-1) && !diag_is_cutscene(4) && !diag_is_cutscene(16));
+
+    // fala: bytes do buffer de som -> segundos (frequência do buffer x bytes por quadro de som)
+    CHECK(diag_audio_secs(176400, 44100, 4) > 0.999 && diag_audio_secs(176400, 44100, 4) < 1.001);
+    CHECK(diag_audio_secs(176400, 22050, 4) > 1.999 && diag_audio_secs(176400, 22050, 4) < 2.001);
+    CHECK(diag_audio_secs(0, 22050, 4) == 0.0);
+    CHECK(diag_audio_secs(1000, 0, 4) < 0 && diag_audio_secs(1000, 22050, 0) < 0);   // sem formato: -1
+
     printf("%d/%d verificações ok\n", ok, ok + bad);
     return bad != 0;
 }
