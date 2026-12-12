@@ -43,6 +43,26 @@ To uninstall, delete `dinput.dll` (and, if you like, `bblit2fix.ini` and `bblit2
 
 Since version 0.16, new features may ask more of the PC; the reference is the test PC (RTX 3080). On a weaker PC, turn off the heavier effects in the ini: `outline=0`, `volume=0`, `rim=0` and `bounce_light=0` in `[toon]`, and `supersampling=1` in `[video]`.
 
+## Before and after
+
+In-game captures at 2560×1440 (v0.18, Brazilian release). In the menus, the pause menu and the HUD, "before" is the mod without the optional packs; in the level textures and the effects, it is the comparison key, in the same spot.
+
+| | Before | After |
+|---|---|---|
+| **Main menu** (v0.15: illustrated 16:9 art, in the [HD menus pack](#ready-made-hd-menus-optional)) | ![original menu](docs/menu_antes.jpg) | ![menu with the pack](docs/menu_depois.jpg) |
+| **Configuration** (v0.15, in the HD menus pack) | ![original configuration](docs/config_antes.jpg) | ![configuration with the pack](docs/config_depois.jpg) |
+| **Load game** (v0.15: list in Lilita One, the chosen game in gold) | ![original load screen](docs/carregar_antes.jpg) | ![load screen with the pack](docs/carregar_depois.jpg) |
+| **Pause with a controller connected** (v0.15: new lettering, ribbon and carrot) | ![original pause](docs/pausa_antes.jpg) | ![pause with the new lettering](docs/pausa_depois.jpg) |
+| **Level HUD** (v0.15: medallions, capsule health bar and pocket watch, made by `make_pack.py`) | ![original HUD](docs/hud_hd_antes.jpg) | ![HUD with medallions](docs/hud_hd_depois.jpg) |
+| **Level textures** (v0.15, experimental: Ctrl+F12 in the same frame) | ![original textures](docs/cena_antes.jpg) | ![remastered textures](docs/cena_depois.jpg) |
+| **Outline, volume and image effects** (same spot, original textures) | ![no outline or effects](docs/efeitos_antes.jpg) | ![with outline and effects](docs/efeitos_depois.jpg) |
+| **Items popping in** (same spot; the blue item on the left) | ![original distance](docs/objetos_original.jpg) | ![mod distance](docs/objetos_mod.jpg) |
+| **Widescreen HUD** (3D icons and counters) | ![HUD before](docs/hud_antes.jpg) | ![HUD after](docs/hud_depois.jpg) |
+
+With the HD menus pack, the Sound, Video and Controls screens are in 16:9 too:
+
+![Sound, Video and Controls with the HD menus pack](docs/menus_16x9.jpg)
+
 ## What it changes
 
 **Video**
@@ -152,6 +172,18 @@ With `debug=1` in `[fix]`, a few keys help compare: **F9** cycles the object dis
 ## Optional packs (Brazilian version)
 
 The repository also has tools that build optional packs from your own game files: HD menus and illustrated 16:9 menus (`tools/hd_menu`), a HUD with medallions and a new menu font, and remastered level textures (`tools/hd_cena`). They were made and tested with the Brazilian release, and their documentation is in Portuguese. The illustrated 16:9 menus recognize the Brazilian menu pictures, so they do not show up with the international release. Without the packs, the game keeps the mod's built-in improvements listed above.
+
+### Ready-made HD menus (optional)
+
+If you would rather not build the menus with the scripts, there is a ready-made pack, separate from the mod: **[bblit2-fix-menus-hd-v1.zip](https://drive.google.com/file/d/11FNg1RgHlmaGncGJDZw9yxJzWjEtDMpE/view?usp=sharing)** (40.6 MB). It has the `hd` folder with:
+
+- menu icons, logos and backgrounds upscaled 4×;
+- the main menu, Configuration, Sound, Video, Controls and Load Game screens in 16:9, with illustrated art;
+- the new lettering in the pause menu, inventory and hints (Lilita One font, OFL license), with the title ribbon and the carrot on the selected item.
+
+To install it, extract the `hd` folder into the game's `bin` folder, next to `dinput.dll`. It needs the mod 0.16 or newer and the Brazilian release of the game: with the international disc, the illustrated screens do not show. To go back to the previous menus, delete or rename the `hd` folder. The medallion HUD and the level textures are not in the pack.
+
+The pictures in the pack were made from the game's own art, for use with the original game. That is why the pack is kept out of this repository.
 
 ## Known limitations
 
