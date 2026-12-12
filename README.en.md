@@ -162,7 +162,6 @@ If you have more than one game disc in drives at the same time, the game uses th
 | `outline` / `outline_width` / `outline_strength` | `[toon]` | 1 / 2 / 85 | **Toon outline** on characters and objects (on, thickness in px, strength %) |
 | `volume` | `[toon]` | 60 | Volume on characters and objects: light from above and from the left (0–100) |
 | `rim` | `[toon]` | 30 | **Rim light** on the edge of the shadow side (0–100) |
-| `contact_shadows` / `contact_radius` | `[toon]` | 0 / 120 | **SSAO** (contact shadows), off by default; to try it, 60 |
 | `bounce_light` | `[toon]` | 40 | Bounce light: a surface's color tints what is near it (0–100; needs `[postfx] enabled=1`) |
 
 **F12** saves a lossless screenshot at the monitor's resolution in `bin\capturas\`.

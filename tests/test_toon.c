@@ -389,100 +389,6 @@ static void test_normals_cap(void) {   // espaço de trabalho pequeno: o que nã
     toon_nwork_free(&w);
 }
 
-// ---------------------------------------------------------------- sombras de contato (etapa A5)
-#define AG 64
-static float AD[AG * AG];
-static const TOON_CAM CAMF = { 0, 0, AG, AG, -32, 32, -32, 32, 640, 65536 };   // um pixel = 1,56 unidade a D = 1000
-static void ad_fill(float (*D)(int x, int y)) { for (int y = 0; y < AG; y++) for (int x = 0; x < AG; x++) { float d = D(x, y); AD[y * AG + x] = d < 0 ? 1.0f : d / 65536.0f; } }
-static float ao(int x, int y, const TOON_CAM *c) { return toon_ao_ref(AD, AG, AG, x, y, c, 60, 0); }
-static void test_cam_view(void) {
-    float o[3];
-    toon_cam_view(&CAMF, 32, 32, 1000 / 65536.0f, o);
-    CHECK(near3(o, 0, 0, -1000, 1e-2f));
-    toon_cam_view(&CAMF, 64, 32, 1000 / 65536.0f, o);
-    CHECK(near3(o, 50, 0, -1000, 1e-2f));
-    TOON_CAM c2 = CAMF; c2.vx = 64;
-    toon_cam_view(&c2, 128, 32, 1000 / 65536.0f, o);
-    CHECK(near3(o, 50, 0, -1000, 1e-2f));                // viewport deslocada: mesmo ponto
-}
-static void test_ao_radius(void) {
-    CHECK(fabsf(toon_ao_radius_px(&CAMF, 60, 1000) - 38.4f) < 1e-3f);
-    CHECK(fabsf(toon_ao_radius_px(&CAMF, 60, 2000) - 19.2f) < 1e-3f);
-    CHECK(toon_ao_radius_px(&CAMF, 60, 40000) == 1.5f && toon_ao_radius_px(&CAMF, 60, 500) == 48.0f);
-}
-static float d_flat(int x, int y) { (void)x; (void)y; return 1000; }
-static float d_slope(int x, int y) { (void)x; return 1000 + 4.0f * (32 - y); }
-static float d_concave(int x, int y) { (void)x; return y >= 32 ? 1000 : 1000 - 4.0f * (32 - y); }   // chão vindo para a câmera até a parede
-static float d_convex(int x, int y) { (void)x; return y >= 32 ? 1000 : 1000 + 4.0f * (32 - y); }
-static float d_halo(int x, int y) { return x >= 24 && x < 40 && y >= 24 && y < 40 ? 400 : 3000; }
-static float d_sky(int x, int y) { return y >= 48 ? -1 : d_concave(x, y); }
-static float d_split(int x, int y) { (void)y; return x < 32 ? 1000 : 1000 - 4.0f * (x - 31); }   // parede só na metade direita
-static void test_ao_flat(void) { ad_fill(d_flat); CHECK(ao(32, 32, &CAMF) < 0.02f); ad_fill(d_slope); CHECK(ao(32, 32, &CAMF) < 0.02f); }
-static void test_ao_corner(void) {
-    ad_fill(d_concave); float a = ao(32, 33, &CAMF);
-    CHECK(a > 0.15f && a <= 1);                           // canto entre chão e parede (escurece o chão junto da parede)
-    ad_fill(d_convex); CHECK(ao(32, 30, &CAMF) < 0.02f);  // quina para fora
-}
-static void test_ao_halo(void) { ad_fill(d_halo); CHECK(ao(40, 32, &CAMF) < 0.02f && ao(23, 32, &CAMF) < 0.02f); }
-static void test_ao_sky(void) {
-    ad_fill(d_sky); CHECK(ao(32, 50, &CAMF) == 0);
-    float a = ao(32, 30, &CAMF); CHECK(a >= 0 && a <= 1);
-}
-static void test_ao_viewport(void) {
-    ad_fill(d_split);
-    CHECK(ao(30, 32, &CAMF) > 0.15f);                      // a tela inteira vê a parede da direita
-    TOON_CAM left = { 0, 0, 32, AG, -16, 16, -32, 32, 640, 65536 };
-    CHECK(ao(30, 32, &left) < 0.02f);                      // tela dividida: a outra viewport não conta
-}
-
-// testes pedidos na revisão: prendem as regras da referência que o shader copia
-static void test_cam_view_y(void) {
-    TOON_CAM c = { 0, 10, 64, 32, -32, 32, -8, 24, 640, 65536 };   // viewport em y = 10, mais baixa que larga, glOrtho assimétrico
-    float o[3]; toon_cam_view(&c, 32, 26, 1000 / 65536.0f, o);
-    CHECK(near3(o, 0, 12.5f, -1000, 1e-2f));               // sy = -8 + (26 - 10)/32·32 = 8 → 8·1000/640
-}
-static void test_ao_radius_scale(void) {
-    TOON_CAM c = { 0, 0, 128, 64, -32, 32, -16, 16, 640, 65536 };   // 2 pixels por unidade do glOrtho
-    CHECK(fabsf(toon_ao_radius_px(&c, 60, 4000) - 19.2f) < 1e-3f);
-}
-static void test_ao_sky_samples(void) {   // amostra no céu não conta, mesmo com o "céu" logo atrás do chão
-    TOON_CAM c = CAMF; c.zfar = 1010;
-    for (int y = 0; y < AG; y++) for (int x = 0; x < AG; x++) AD[y * AG + x] = y >= 32 ? 1.0f : (1000 - 4.0f * (32 - y)) / 1010.0f;
-    CHECK(toon_ao_ref(AD, AG, AG, 32, 30, &c, 60, 0) < 0.02f);
-}
-static void test_ao_rot(void) {   // o ângulo inicial muda as amostras (o shader usa 16 valores)
-    ad_fill(d_concave);
-    float a0 = toon_ao_ref(AD, AG, AG, 32, 33, &CAMF, 60, 0), a5 = toon_ao_ref(AD, AG, AG, 32, 33, &CAMF, 60, 5);
-    CHECK(fabsf(a0 - a5) > 1e-3f && a0 > 0 && a5 > 0);
-}
-static void test_ao_golden(void) {   // valores medidos: prendem a fórmula inteira (espiral, queda até R, intensidade)
-    ad_fill(d_concave);
-    CHECK(fabsf(toon_ao_ref(AD, AG, AG, 32, 33, &CAMF, 60, 0) - 0.2832f) < 0.005f);   // 26/11: margem sen 50°, ganho 2,2
-    CHECK(fabsf(toon_ao_ref(AD, AG, AG, 32, 34, &CAMF, 60, 0) - 0.0963f) < 0.005f);
-}
-static float d_noisy(int x, int y) { unsigned h = (unsigned)x * 73856093u ^ (unsigned)y * 19349663u; return 1000 + (((h >> 8) % 1000) / 1000.0f - 0.5f) * 0.06f; }
-static void test_ao_noisy_plane(void) {   // ruído de ±0,03 unidade num chão de frente: a margem de 0,1 segura
-    ad_fill(d_noisy);
-    float mx = 0;
-    for (int y = 16; y < 48; y += 3) for (int x = 16; x < 48; x += 3) { float a = toon_ao_ref(AD, AG, AG, x, y, &CAMF, 60, (x & 3) + 4 * (y & 3)); if (a > mx) mx = a; }
-    CHECK(mx < 0.02f);
-}
-static void test_ao_flipped(void) {   // glOrtho com y invertido: a normal ainda vira para a câmera, e o canto côncavo escurece
-    TOON_CAM c = CAMF; c.b = 32; c.t = -32;
-    ad_fill(d_concave);
-    CHECK(toon_ao_ref(AD, AG, AG, 32, 33, &c, 60, 0) > 0.15f);
-}
-// dobras rasas do terreno (26/11): o chão do jogo é feito de triângulos grandes com dobras de 10° a 25°; as sombras de
-// contato marcavam cada dobra com uma linha escura. Até 25° a dobra não escurece; o canto de 90° continua
-static float d_crease16(int x, int y) { (void)x; return y >= 32 ? 1000 : 1000 - 0.45f * (32 - y); }   // dobra de ~16°
-static float d_crease22(int x, int y) { (void)x; return y >= 32 ? 1000 : 1000 - 0.63f * (32 - y); }   // dobra de ~22°
-static float d_crease40(int x, int y) { (void)x; return y >= 32 ? 1000 : 1000 - 1.311f * (32 - y); }   // dobra de ~40°
-static float ao_max(float (*D)(int, int)) { ad_fill(D); float m = 0; for (int y = 26; y <= 34; y++) { float a = ao(32, y, &CAMF); if (a > m) m = a; } return m; }
-static void test_ao_shallow_crease(void) {
-    CHECK(ao_max(d_crease16) < 0.02f && ao_max(d_crease22) < 0.02f);
-    CHECK(ao_max(d_crease40) < 0.02f);                      // dobras do Reino Babuíno chegam a ~40° (fotos de 26/11, 18:31)
-    CHECK(ao_max(d_concave) > 0.3f);                         // parede (~69°): o canto segue escuro como antes (0,38)
-}
 static int near1(float a, float b, float e) { return fabsf(a - b) <= e; }
 static void test_bounce_chroma(void) {   // cor rebatida: proporção r:g:b, puxada para o neutro onde há pouco em volta
     float o[3], g[3] = { 0.2f, 0.6f, 0.2f }, z[3] = { 0, 0, 0 }, gray[3] = { 0.4f, 0.4f, 0.4f };
@@ -511,87 +417,15 @@ static void test_bounce_same_color(void) {   // grama em grama (dobra do terreno
 }
 static void test_light_factor(void) {    // fator final sobre a cor do jogo, de 0 a 2
     float o[3], neu[3] = { 1 / 3.f, 1 / 3.f, 1 / 3.f }, gr[3] = { 0.2f, 0.6f, 0.2f };
-    toon_light_factor(0, neu, 0.6f, 0.3f, o);                       // nada em volta: 1
+    toon_light_factor(neu, 0.3f, o);                                // nada em volta: 1
     CHECK(near1(o[0], 1, 1e-5f) && near1(o[1], 1, 1e-5f) && near1(o[2], 1, 1e-5f));
-    toon_light_factor(0.5f, neu, 0.6f, 0, o);                       // só as sombras de contato: 1 − 0,6·0,5
-    CHECK(near1(o[0], 0.7f, 1e-5f));
-    toon_light_factor(0, gr, 0.6f, 0.5f, o);                        // rebatida verde: tinge sem mudar o brilho médio
+    toon_light_factor(gr, 0, o);                                    // rebatida desligada: 1
+    CHECK(near1(o[0], 1, 1e-5f) && near1(o[1], 1, 1e-5f));
+    toon_light_factor(gr, 0.5f, o);                                 // rebatida verde: tinge sem mudar o brilho médio
     CHECK(o[1] > 1.1f && o[0] < 0.9f && near1((o[0] + o[1] + o[2]) / 3, 1, 1e-4f));
     float hot[3] = { 1, 0, 0 };
-    toon_light_factor(0, hot, 0, 1, o);                             // nunca passa de 2 nem fica negativo
+    toon_light_factor(hot, 1, o);                                   // nunca passa de 2 nem fica negativo
     CHECK(o[0] <= 2.0f && o[1] >= 0 && o[2] >= 0);
-}
-// profundidade do pré-passe (28/11): captura do Night em Granwich. Dois triângulos do chão quase no mesmo plano (1,5°)
-// e com a mesma cor, com um canto muito perto da câmera (D = 108, fora da tela). Com a profundidade interpolada em
-// linha reta na tela, as sombras de contato viam uma dobra falsa de ~90° e riscavam a aresta de preto; a profundidade
-// certa (1/D em linha reta) deixa o chão liso.
-#define PG 128
-static float PD[PG * PG];
-static const float T301[3][3] = { { 17272.9f, -6866.5f, -108.2f }, { 2520.0f, -476.3f, -997.1f }, { 816.0f, -217.1f, -1434.8f } };
-static const float T302[3][3] = { { 816.0f, -217.1f, -1434.8f }, { 983.6f, -1155.5f, -530.2f }, { 17272.9f, -6866.5f, -108.2f } };
-static const TOON_CAM CAMG = { 0, 0, PG, PG, 936, 1064, -354, -226, 1500, 65536 };   // 1 pixel = 1 unidade, em volta da aresta
-static int bary(const float (*t)[3], float x, float y, float w[3]) {
-    float d = (t[1][1] - t[2][1]) * (t[0][0] - t[2][0]) + (t[2][0] - t[1][0]) * (t[0][1] - t[2][1]);
-    w[0] = ((t[1][1] - t[2][1]) * (x - t[2][0]) + (t[2][0] - t[1][0]) * (y - t[2][1])) / d;
-    w[1] = ((t[2][1] - t[0][1]) * (x - t[2][0]) + (t[0][0] - t[2][0]) * (y - t[2][1])) / d;
-    w[2] = 1 - w[0] - w[1];
-    return w[0] >= -1e-6f && w[1] >= -1e-6f && w[2] >= -1e-6f;
-}
-static void pd_fill(int certo) {   // certo = 1: toon_pre_depth01; 0: D em linha reta na tela (como era)
-    for (int y = 0; y < PG; y++) for (int x = 0; x < PG; x++) {
-        float sx = CAMG.l + (x + 0.5f), sy = CAMG.b + (y + 0.5f), w[3], D[3], v = 1;
-        const float (*t)[3] = bary(T301, sx, sy, w) ? T301 : bary(T302, sx, sy, w) ? T302 : NULL;
-        if (t) {
-            for (int k = 0; k < 3; k++) D[k] = toon_pre_dist(t[k][2]);
-            v = certo ? toon_pre_depth01(D, w, 65536) : (w[0] * D[0] + w[1] * D[1] + w[2] * D[2]) / 65536;
-        }
-        PD[y * PG + x] = v;
-    }
-}
-static float pd_edge_max(void) {   // maior sombra a até 4 pixels da aresta comum
-    float mx = 0, ax = 816.0f, ay = -217.1f, ex = 17272.9f - ax, ey = -6866.5f - ay, L = sqrtf(ex * ex + ey * ey);
-    for (int y = 16; y < PG - 16; y++) for (int x = 16; x < PG - 16; x++) {
-        float sx = CAMG.l + (x + 0.5f) - ax, sy = CAMG.b + (y + 0.5f) - ay;
-        if (fabsf(ex * sy - ey * sx) / L > 4) continue;
-        float a = toon_ao_ref(PD, PG, PG, x, y, &CAMG, 120, (x & 3) + 4 * (y & 3));
-        if (a > mx) mx = a;
-    }
-    return mx;
-}
-static void test_pre_depth(void) {
-    CHECK(toon_pre_dist(-1434.8f) == 1434.8f && toon_pre_dist(0) == 1 && toon_pre_dist(5) == 6);   // regra do ip_div
-    float D[3] = { 100, 400, 1000 }, a[3] = { 1, 0, 0 }, m[3] = { 0.5f, 0.5f, 0 };
-    CHECK(near1(toon_pre_depth01(D, a, 65536), 100 / 65536.f, 1e-7f));      // no canto: a distância do canto
-    CHECK(near1(toon_pre_depth01(D, m, 65536), 160 / 65536.f, 1e-7f));      // no meio: 1/(0,5/100 + 0,5/400) = 160
-    float far[3] = { 70000, 70000, 70000 };
-    CHECK(toon_pre_depth01(far, a, 65536) == 1);                           // além do plano de longe: 1 (céu)
-}
-static void test_pre_depth_granwich(void) {
-    pd_fill(0); CHECK(pd_edge_max() > 0.15f);   // como era: a aresta escurece (a linha preta das fotos)
-    pd_fill(1); CHECK(pd_edge_max() < 0.02f);   // profundidade certa: chão liso
-}
-// longe (28/11): com a profundidade certa, as dobras côncavas do fundo do cenário (o "céu" de Granwich, a ~20000)
-// apareciam riscadas. Sombra de contato é para perto: some aos poucos entre 10000 e 16000.
-static float g_far;
-static const TOON_CAM CAMK = { 0, 0, AG, AG, -32, 32, -32, 32, 1500, 65536 };   // K e raio do jogo (1500, 120)
-static float d_concave_far(int x, int y) { (void)x; return y >= 32 ? g_far : g_far - 2.56f * (g_far / 1500) * (32 - y); }   // canto de ~69°
-static float ao_at(float D) {
-    g_far = D; ad_fill(d_concave_far); float m = 0;
-    for (int y = 26; y <= 34; y++) { float a = toon_ao_ref(AD, AG, AG, 32, y, &CAMK, 120, 0); if (a > m) m = a; }
-    return m;
-}
-static void test_ao_far(void) {
-    CHECK(ao_at(5000) > 0.15f);                              // perto: o canto escurece como antes
-    CHECK(ao_at(20000) == 0);                                // fundo do cenário: nada
-    float mid = ao_at(13000), ref = ao_at(9000);
-    CHECK(ref > 0.3f && mid > 0.4f * ref && mid < 0.6f * ref);   // 13000, no meio do caminho: metade (o canto é o mesmo, maior)
-}
-static void test_pre_zfar(void) {   // revisão de 28/11: a profundidade certa só com as sombras de contato ligadas
-    CHECK(toon_pre_zfar(1, 1, 0, 65536) == 65536);           // ligadas: D/(longe - perto)
-    CHECK(toon_pre_zfar(1, 1, 100, 65536) == 65436);
-    CHECK(toon_pre_zfar(0, 1, 0, 65536) == 0);               // desligadas: a profundidade do GL, o traço como antes
-    CHECK(toon_pre_zfar(1, 0, 0, 65536) == 0);               // sem glOrtho
-    CHECK(toon_pre_zfar(1, 1, 500, 500) == 0);               // glOrtho sem profundidade
 }
 int main(void) {
     test_collect_classes(); test_collect_blend(); test_collect_state(); test_collect_viewports(); test_collect_cap(); test_collect_lists(); test_collect_translucent();
@@ -600,9 +434,6 @@ int main(void) {
     test_view(); test_shade(); test_normals_facing(); test_normals_shared(); test_normals_closed(); test_normals_lonely();
     test_normals_behind(); test_normals_hud(); test_normals_translucent(); test_normals_src(); test_normals_cap();
     test_normals_bowl(); test_normals_tube(); test_normals_missing(); test_normals_load();
-    test_cam_view(); test_ao_radius(); test_ao_flat(); test_ao_corner(); test_ao_halo(); test_ao_sky(); test_ao_viewport();
-    test_cam_view_y(); test_ao_radius_scale(); test_ao_sky_samples(); test_ao_rot(); test_ao_noisy_plane(); test_ao_flipped(); test_ao_golden();
-    test_ao_shallow_crease(); test_pre_depth(); test_pre_depth_granwich(); test_ao_far(); test_pre_zfar();
     test_bounce_chroma(); test_bounce_same_color(); test_light_factor();
     toon_nwork_free(&NW);
     printf("%d/%d verificações ok\n", g_run - g_fail, g_run);
