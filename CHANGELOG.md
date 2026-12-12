@@ -1,5 +1,8 @@
 # Histórico de versões
 
+## 0.18.1
+- **Removidas as sombras de contato** (`[toon] contact_shadows` e `contact_radius`). Vinham desligadas desde a 0.15 e, nos testes, não fizeram diferença. Quem tinha as chaves no ini pode apagá-las; o mod passa a ignorá-las. A luz rebatida continua igual (o raio dela fica fixo em 120, o padrão de antes), e o Shift+F11 do `debug=1` deixou de ter a vista só das sombras.
+
 ## 0.18
 - **Cenas como no PS1**: no PC, a troca para uma cena e de volta para a fase é quase instantânea. A cena da vovó depois de cada chefe parecia cortada: a câmera se afastava, a casa aparecia por um instante e a fase seguinte já começava. No PS1, a imagem fica na tela enquanto o CD carrega. Agora, quando uma cena começa ou termina, a imagem escurece em 1 s e a fase seguinte clareia em 1 s. Vale para todas as cenas (abertura, chegada nas eras, antes e depois dos chefes); a jogabilidade não muda. `[video] scene_fade=0` volta ao original. Acontecia também sem o mod.
 - **A fala da vovó termina inteira**: no fim de algumas cenas, o jogo parava a fala antes de o áudio acabar (o "boa sorte" depois do chefe viking perdia 0,7 s). Quando falta pouco (até 1,5 s), a fala termina durante o escurecimento.

@@ -89,44 +89,14 @@ extern const float toon_light_side[3];
 // L unitária; volume e rim de 0 a 1; v = direção do ponto para a câmera
 void toon_shade(const float c[3], const float n[3], const float v[3], const float L[3], float volume, float rim, float out[3]);
 
-// ---------------------------------------------------------------- sombras de contato (etapa A5)
-// câmera de um alvo: viewport em pixels do alvo, glOrtho (esquerda, direita, baixo, cima), K e o plano de longe
-typedef struct { float vx, vy, vw, vh, l, r, b, t, K, zfar; } TOON_CAM;
-// ponto de vista do centro de pixel (fx, fy) com profundidade depth01: D = depth01·zfar, (sx, sy) do glOrtho,
-// out = (sx·D/K, sy·D/K, -D)
-void toon_cam_view(const TOON_CAM *c, float fx, float fy, float depth01, float out[3]);
-// raio R (unidades do mundo) a distância D, em pixels do alvo, cortado entre 1,5 e 48
-float toon_ao_radius_px(const TOON_CAM *c, float R, float D);
-// referência do shader das sombras de contato: oclusão (0 a 1) no pixel (x, y) de uma grade de profundidades (1 = céu).
-// Normal pela profundidade dos vizinhos (em cada eixo, o lado mais parecido), 12 amostras numa espiral de 3 voltas
-// (ângulo inicial rot·π/8); amostra fora da viewport, no céu ou mais longe que R não conta; termo =
-// max(0, dot(v/|v|, n) - sen 50°)/(1 - sen 50°)·2,2·(1 - (|v|/R)²) (dobras de até ~45° do terreno não escurecem; o
-// canto de parede como antes); oclusão = min(1, 1,5·2·soma/12·toon_ao_fade(D))
-float toon_ao_ref(const float *depth01, int w, int h, int x, int y, const TOON_CAM *c, float R, int rot);
-// sombras de contato só perto: inteiras até TOON_AO_FAR0, somem em linha reta até TOON_AO_FAR1 (distância D).
-// O fundo do cenário (o "céu" de Granwich, a ~20000) tem dobras côncavas de verdade que ficavam riscadas.
-#define TOON_AO_FAR0 10000.0   // sem sufixo: o shader usa o mesmo texto (bbfix.c)
-#define TOON_AO_FAR1 16000.0
-float toon_ao_fade(float D);
-// distância D de um vértice do jogo pelo z gravado (regra do ip_div): z >= 0 -> z + 1; senão -z
-float toon_pre_dist(float z);
-// profundidade (0 a 1) que o pré-passe grava no ponto de pesos baricêntricos w (soma 1) de um triângulo com as
-// distâncias D[3] nos cantos: 1/D em linha reta na tela (o certo na perspectiva), D = 1/(w0/D0 + w1/D1 + w2/D2);
-// resultado D/zfar, cortado em 0 a 1. O vertex shader do pré-passe passa 1/D e o fragment shader inverte.
-float toon_pre_depth01(const float D[3], const float w[3], float zfar);
-// zfar que o pré-passe usa: (longe - perto) do glOrtho quando as sombras de contato estão ligadas (ao_on) e há
-// glOrtho com profundidade; 0 nos outros casos = a profundidade do próprio GL (em linha reta, como o jogo), que o
-// traço do contorno usa como antes (com a certa, o chão atrás dos pés chegava perto e o traço sumia ali).
-float toon_pre_zfar(int ao_on, int has_ortho, double znear, double zfar);
-
 // ---------------------------------------------------------------- luz da cena (0.15, etapa 2)
-// referência dos shaders da luz rebatida (passe das sombras de contato + composição 2×)
+// referência dos shaders da luz rebatida (passe da luz em meia resolução + composição 2×)
 // cor rebatida: acc = soma de peso·cor das amostras que a superfície enxerga, ws = soma dos pesos, n = amostras.
 // Proporção r:g:b de acc (soma 1), puxada para o neutro (1/3 cada) conforme a quantidade min(1, 12·ws/n) e o quanto
 // a cor de quem recebe (self, rgb; NULL = cinza) difere dela: mesma proporção (grama na grama) = neutro.
 // sem peso ou sem cor: neutro
 void toon_bounce_chroma(const float acc[3], float ws, int n, const float self[3], float out[3]);
-// fator final sobre a cor do jogo: (1 − contact·occ) × mix(1, 3·chroma, bounce), cada canal entre 0 e 2
-void toon_light_factor(float occ, const float chroma[3], float contact, float bounce, float out[3]);
+// fator final sobre a cor do jogo: mix(1, 3·chroma, bounce), cada canal entre 0 e 2
+void toon_light_factor(const float chroma[3], float bounce, float out[3]);
 
 #endif
