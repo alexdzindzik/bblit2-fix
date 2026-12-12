@@ -49,7 +49,7 @@ A folha `bin\hd\hud\hud_comparacao.png` mostra cada textura original (ampliada s
 | `bin\hd\hud\<hash>.bmp` | a mesma, 4×, que o mod usa no lugar |
 | `bin\hd\hud\hud_comparacao.png` | original × HD lado a lado, para conferir |
 
-**As imagens geradas são do jogo: use no seu computador e não distribua o pacote.** Este repositório tem só os scripts.
+**As imagens geradas são do jogo: use no seu computador e não distribua o pacote que você gerar.** Este repositório tem só os scripts. Quem não quiser gerar pode usar o [pacote pronto dos menus](../../README.md#menus-em-hd-prontos-opcional), que fica fora do repositório.
 
 ## HUD com medalhões (0.15)
 
