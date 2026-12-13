@@ -1,0 +1,42 @@
+name: Build & Unit Tests
+
+on:
+  push:
+    branches: [ main ]
+    tags: [ 'v*' ]
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install MinGW-w64 i686 toolchain
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gcc-mingw-w64-i686 binutils-mingw-w64-i686
+
+      - name: Run Python address-map tests
+        run: python3 tools/versoes/test_mapa_enderecos.py
+
+      - name: Run C unit tests (30 suites) and cross-compile dinput.dll
+        run: bash build.sh
+
+      - name: Print build checksums
+        run: sha256sum build/dinput.dll build/bblit2fix.ini
+
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: bblit2-fix-build
+          path: |
+            build/dinput.dll
+            build/bblit2fix.ini
+          retention-days: 14
