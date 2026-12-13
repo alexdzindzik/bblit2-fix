@@ -154,9 +154,11 @@ As imagens do pacote foram feitas a partir da arte do próprio jogo, para uso co
 | `supersampling` | `[video]` | 2 | Renderização interna N× maior (1 = desligado, até 4) |
 | `mipmaps` | `[video]` | 1 | Mipmaps nas texturas filtradas |
 | `anisotropy` | `[video]` | 16 | Filtro anisotrópico |
-| `draw_distance` | `[video]` | 400 | Distância de visão, % da original (50–400) |
-| `object_distance` | `[video]` | 200 | Distância em que itens e personagens aparecem, % da original (100–400) |
-| `lod_distance` | `[video]` | 400 | Distância até a troca pelos modelos simplificados, % da original (100–1000) |
+| `fov` | `[video]` | 100 | Campo de visão 3D, % do original (75–140; >100 amplia a visão) |
+| `draw_distance` | `[video]` | 400 | Distância de visão, % da original (50–800, ou `0` = máximo 64000) |
+| `terrain_max_lod` | `[video]` | 1 | 1 = mantém a malha detalhada do terreno até o corte final (zero pop-in no chão) |
+| `object_distance` | `[video]` | 200 | Distância em que itens e personagens aparecem, % da original (100–1000, ou `0` = ilimitado com triggers originais) |
+| `lod_distance` | `[video]` | 400 | Distância até a troca pelos modelos simplificados, % da original (100–2000, ou `0` = sempre detalhe máximo) |
 | `model_matrix_fix` | `[video]` | 1 | Corrige palmeiras, pedras que quebram e outros objetos com escala própria, achatados e virados em resolução alta; 0 = como o original |
 | `scene_fade` | `[video]` | 1 | Cenas escurecem e clareiam em 1 s, como no PS1, e a fala termina inteira (0 = como o PC original) |
 | `auto_quality` | `[video]` | 1 | Reduz o antisserrilhado se o PC não segurar 30 fps |
@@ -181,7 +183,17 @@ As imagens do pacote foram feitas a partir da arte do próprio jogo, para uso co
 | `xinput` | `[pad]` | 1 | Controle XInput |
 | `invert_camera_stick` | `[pad]` | 1 | Inverte o giro da câmera no analógico direito |
 | `invert_camera_triggers` | `[pad]` | 1 | Inverte o giro da câmera em LT/RT |
-| `deadzone` | `[pad]` | 30 | Zona morta do analógico esquerdo, % |
+| `analog_stick` | `[pad]` | 1 | Analógico esquerdo 360° nativo proporcional nas fases (0 = 8 direções) |
+| `analog_deadzone` | `[pad]` | 15 | Zona morta radial do analógico 360°, % (0–50) |
+| `analog_curve` | `[pad]` | 135 | Curva de resposta do analógico 360°, % (100 = linear, 135 = ajuste fino no início) |
+| `rumble` | `[pad]` | 100 | Intensidade da vibração PS1 DualShock nos motores XInput, % (0–100) |
+| `analog_camera` | `[pad]` | 1 | Câmera analógica proporcional no stick direito + mira twin-stick em 1ª pessoa (0 = giro digital) |
+| `camera_deadzone` | `[pad]` | 15 | Zona morta do stick direito da câmera, % (0–50) |
+| `camera_sensitivity` | `[pad]` | 110 | Sensibilidade da câmera e mira do stick direito, % (30–250) |
+| `camera_curve` | `[pad]` | 140 | Curva de resposta do stick direito da câmera, % (100–250) |
+| `camera_vertical` | `[pad]` | 1 | Ajuste vertical de altura da câmera em 3ª pessoa pelo stick direito Y |
+| `invert_camera_y` | `[pad]` | 0 | Inverte o eixo vertical da câmera e da mira em 1ª pessoa |
+| `deadzone` | `[pad]` | 30 | Zona morta do analógico esquerdo nos menus/fallback digital, % |
 | `language` | `[game]` | -1 | -1 = o do registro, se o CD tiver as falas dele; senão pelas falas do CD. 0 = inglês … 5 = português |
 | `enabled` | `[postfx]` | 1 | Liga os efeitos de imagem (0 desliga todos) |
 | `bloom` | `[postfx]` | 25 | Brilho suave em volta das partes claras (0–100) |
@@ -198,7 +210,7 @@ As imagens do pacote foram feitas a partir da arte do próprio jogo, para uso co
 
 **F12** salva uma captura da tela do jogo, na resolução do monitor e sem perdas, em `bin\capturas\`. **Ctrl+F12** alterna o cenário entre as texturas remasterizadas (`hd\cena`) e as originais.
 
-Com `debug=1` (seção `[fix]`), algumas teclas ajudam a comparar: **F9** passa pelas combinações de alcance dos objetos e LOD do mod e originais, **F11** liga e desliga os efeitos de imagem e o contorno, **Shift+F11** mostra cada efeito separado (máscara do contorno, profundidade e luz rebatida), **Ctrl+F11** alterna a luz rebatida entre o valor do ini, desligada e o dobro, **F2** pinta o que não está sendo interpolado (por cor, conforme o motivo), **F3** desliga os quadros intermediários (volta aos 30 do jogo, para comparar) e **F8** finge que o controle foi desconectado/conectado (para testar as dicas). Com `debug=1`, o F12 também grava uma cópia pequena em `capturas\ultima.bmp`; e o log registra os erros do OpenGL com o texto do driver e o trecho do mod em que apareceram. O log de fps traz também o "1% pior" (fps médio do 1% de quadros mais lentos). Com `debug=1`, as teclas Esc, Enter, setas, F4, Q, W, E, R, A, S, D e F apertadas no Windows também chegam ao jogo (para testar a distância, por acesso remoto). `dump_textures=1` grava as texturas carregadas em `texdump.bin`, com a assinatura usada pela lista HD; uma lista extra pode ir em `bin\bblit2fix_hd.txt` (uma assinatura hexadecimal por linha).
+Com `debug=1` (seção `[fix]`), algumas teclas ajudam a comparar: **F9** passa pelas combinações de alcance dos objetos e LOD do mod e originais, **Shift+F9** alterna presets de FOV ao vivo, **F10** liga/desliga o analógico 360° nativo, **Shift+F10** alterna a câmera analógica proporcional do stick direito, **F11** liga e desliga os efeitos de imagem e o contorno, **Shift+F11** mostra cada efeito separado (máscara do contorno, profundidade e luz rebatida), **Ctrl+F11** alterna a luz rebatida entre o valor do ini, desligada e o dobro, **F2** pinta o que não está sendo interpolado (por cor, conforme o motivo), **F3** desliga os quadros intermediários (volta aos 30 do jogo, para comparar) e **F8** finge que o controle foi desconectado/conectado (para testar as dicas). Com `debug=1`, o F12 também grava uma cópia pequena em `capturas\ultima.bmp`; e o log registra os erros do OpenGL com o texto do driver e o trecho do mod em que apareceram. O log de fps traz também o "1% pior" (fps médio do 1% de quadros mais lentos). Com `debug=1`, as teclas Esc, Enter, setas, F4, Q, W, E, R, A, S, D e F apertadas no Windows também chegam ao jogo (para testar a distância, por acesso remoto). `dump_textures=1` grava as texturas carregadas em `texdump.bin`, com a assinatura usada pela lista HD; uma lista extra pode ir em `bin\bblit2fix_hd.txt` (uma assinatura hexadecimal por linha).
 
 ## Limitações conhecidas
 

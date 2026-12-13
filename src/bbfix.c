@@ -46,9 +46,10 @@
 #include "lang.h"
 #include "transicao.h"
 #include "addr_int.h"
+#include "aob.h"
 
 #ifndef FIX_VERSION
-#define FIX_VERSION "0.18.1"
+#define FIX_VERSION "0.19.0"
 #endif
 
 // ---------------------------------------------------------------- versões do bblit2.exe
@@ -57,7 +58,10 @@
 // tools/versoes/mapa_enderecos.py; com o brasileiro, GA() devolve o próprio endereço.
 static const ADDR_SEG *g_ga_code, *g_ga_data;
 static int g_ga_ncode, g_ga_ndata;
+static int g_host_aob;
+static AOB_ANCHORS g_aob;
 static unsigned ga_map(unsigned a) {
+    if (g_host_aob) return aob_map_va(&g_aob, a);
     if (!g_ga_code) return a;
     return a < 0x481000 ? addr_map(g_ga_code, g_ga_ncode, a) : addr_map(g_ga_data, g_ga_ndata, a);
 }
@@ -201,7 +205,7 @@ static int host_ok;
 static int code_eq(DWORD va, const void *expect, int n) {
     DWORD a = GA(va);
     if (!a) return 0;
-    if (!g_ga_code) return !memcmp((const void *)a, expect, n);
+    if (!g_ga_code && !g_host_aob) return !memcmp((const void *)a, expect, n);
     return addr_code_match((const unsigned char *)a, a, (const unsigned char *)expect, va, n, ga_map);
 }
 static int patch_bytes(DWORD va, const char *expect, int n, const char *repl) {
@@ -306,7 +310,34 @@ static int check_host(void) {
         CloseHandle(h);
     }
     int br = size == 880640 && crc == HOST_CRC, intl = size == ADDR_INT_SIZE && crc == ADDR_INT_CRC;
+    g_host_aob = 0;
     if (intl) { g_ga_code = addr_int_code; g_ga_ncode = ADDR_INT_CODE_N; g_ga_data = addr_int_data; g_ga_ndata = ADDR_INT_DATA_N; }
+    if (!br && !intl) {
+        BYTE *base = (BYTE *)GetModuleHandleA(NULL);
+        if (base) {
+            IMAGE_DOS_HEADER *dos = (IMAGE_DOS_HEADER *)base;
+            if (dos->e_magic == IMAGE_DOS_SIGNATURE) {
+                IMAGE_NT_HEADERS *nt = (IMAGE_NT_HEADERS *)(base + dos->e_lfanew);
+                if (nt->Signature == IMAGE_NT_SIGNATURE) {
+                    IMAGE_SECTION_HEADER *sec = IMAGE_FIRST_SECTION(nt);
+                    for (WORD i = 0; i < nt->FileHeader.NumberOfSections; i++, sec++) {
+                        if (memcmp(sec->Name, ".text", 5) == 0 && sec->Misc.VirtualSize > 0) {
+                            unsigned tva = (unsigned)(ULONG_PTR)(base + sec->VirtualAddress);
+                            aob_resolve_anchors((const unsigned char *)(base + sec->VirtualAddress),
+                                                (size_t)sec->Misc.VirtualSize, tva, &g_aob);
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+        if (g_aob.matched >= 5) {
+            g_host_aob = 1;
+            logf_("exe: %s (%lu bytes, crc32 %08lx) -> bblit2.exe variante reconhecida via AoB (%d/9 ancoras, modo seguro)",
+                  exe, size, crc, g_aob.matched);
+            return 1;
+        }
+    }
     logf_("exe: %s (%lu bytes, crc32 %08lx) -> %s", exe, size, crc,
           br ? "bblit2.exe PT-BR reconhecido" : intl ? "bblit2.exe internacional reconhecido (enderecos traduzidos)" :
           "versao NAO suportada: mod desligado (so o proxy dinput fica ativo)");
@@ -7945,24 +7976,33 @@ static void __cdecl h_SetScreen(int w, int h, int bw, int bh) {
 static void patch_dword(DWORD va, DWORD expect, DWORD val, const char *name);
 static void *detour(DWORD va, const BYTE *expect, int n, void *hook, const char *name);
 static void install_widescreen(void) {
-    static const BYTE expect[] = { 0x8b, 0x4c, 0x24, 0x04, 0x8b, 0x44, 0x24, 0x0c };
-    BYTE *site = (BYTE *)GA(0x405ef0);
-    if (!code_eq(0x405ef0, expect, sizeof expect)) { logf_("widescreen: bytes inesperados em 0x405ef0, desligado"); return; }
-    BYTE *tr = VirtualAlloc(NULL, 32, MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READWRITE);
-    if (!tr) return;
-    memcpy(tr, site, 8);
-    tr[8] = 0xE9; *(DWORD *)(tr + 9) = (DWORD)(site + 8) - (DWORD)(tr + 13);
-    r_SetScreen = (PFN_SetScreen)tr;
-    DWORD old; VirtualProtect(site, 5, PAGE_EXECUTE_READWRITE, &old);
-    site[0] = 0xE9; *(DWORD *)(site + 1) = (DWORD)h_SetScreen - (DWORD)(site + 5);
-    VirtualProtect(site, 5, old, &old);
-    FlushInstructionCache(GetCurrentProcess(), site, 5);
-    logf_("widescreen: gancho em 0x405ef0 instalado");
-    patch_dword(0x404dda, GA(0x639ec4), (DWORD)&g_hud_w, "HUD 3D");   // mov ecx, [0x639ec4] -> mov ecx, [g_hud_w]
-    if (*(DWORD *)GA(0x404dda) == (DWORD)&g_hud_w) logf_("HUD 3D: icones alinhados ao 4:3 central");
+    if (!g_host_aob) {
+        static const BYTE expect[] = { 0x8b, 0x4c, 0x24, 0x04, 0x8b, 0x44, 0x24, 0x0c };
+        BYTE *site = (BYTE *)GA(0x405ef0);
+        if (!code_eq(0x405ef0, expect, sizeof expect)) { logf_("widescreen: bytes inesperados em 0x405ef0, desligado"); }
+        else {
+            BYTE *tr = VirtualAlloc(NULL, 32, MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READWRITE);
+            if (tr) {
+                memcpy(tr, site, 8);
+                tr[8] = 0xE9; *(DWORD *)(tr + 9) = (DWORD)(site + 8) - (DWORD)(tr + 13);
+                r_SetScreen = (PFN_SetScreen)tr;
+                DWORD old; VirtualProtect(site, 5, PAGE_EXECUTE_READWRITE, &old);
+                site[0] = 0xE9; *(DWORD *)(site + 1) = (DWORD)h_SetScreen - (DWORD)(site + 5);
+                VirtualProtect(site, 5, old, &old);
+                FlushInstructionCache(GetCurrentProcess(), site, 5);
+                logf_("widescreen: gancho em 0x405ef0 instalado");
+                patch_dword(0x404dda, GA(0x639ec4), (DWORD)&g_hud_w, "HUD 3D");   // mov ecx, [0x639ec4] -> mov ecx, [g_hud_w]
+                if (*(DWORD *)GA(0x404dda) == (DWORD)&g_hud_w) logf_("HUD 3D: icones alinhados ao 4:3 central");
+            }
+        }
+    } else {
+        logf_("widescreen: modo AoB seguro ativo (FOV habilitado; corte de tela widescreen completo desligado)");
+    }
     static const BYTE fov_expect[] = { 0xdb, 0x44, 0x24, 0x04, 0x8b, 0x4c, 0x24, 0x04 };
-    r_SetGeomScreen = (PFN_SetGeomScreen)detour(0x4061f0, fov_expect, sizeof fov_expect, (void *)h_SetGeomScreen, "FOV (SetGeomScreen)");
-    logf_("FOV: %d%%", cfg.fov);
+    if (GA(0x4061f0)) {
+        r_SetGeomScreen = (PFN_SetGeomScreen)detour(0x4061f0, fov_expect, sizeof fov_expect, (void *)h_SetGeomScreen, "FOV (SetGeomScreen)");
+        logf_("FOV: %d%%", cfg.fov);
+    }
 }
 
 
@@ -7983,6 +8023,12 @@ static void __cdecl h_SetCut(int a, int b) {
     if (view_cut_compute(a, b, cfg.draw_dist, cfg.terrain_max_lod, &a2, &b2)) {
         static int last_a = -1, last_b = -1, n;
         if ((a != last_a || b != last_b) && n < 40) { n++; last_a = a; last_b = b; logf_("distancia: corte %d/%d -> %d/%d", a, b, a2, b2); }
+    }
+    if (g_host_aob) {
+        if (a2 > 0x7fff) a2 = 0x7fff;
+        if (b2 > 0x7fff) b2 = 0x7fff;
+        r_SetCut(a2, b2);
+        return;
     }
     if (a2 > 0x7fff || b2 > 0x7fff) {
         if (*(int *)GA(0x4d0874) == a2 && *(int *)GA(0x4d0878) == b2) return;
@@ -8036,10 +8082,12 @@ static void patch_dword(DWORD va, DWORD expect, DWORD val, const char *name) {  
     FlushInstructionCache(GetCurrentProcess(), p, 4);
 }
 static void install_draw_distance(void) {
-    // buffers do motor 4x maiores: mais cenário visível = mais polígonos por quadro
-    patch_dword(0x459f9e, 0xf4240, 0x3d0900, "buffer de primitivas (tamanho)");
-    patch_dword(0x459fa9, 0xf4240, 0x3d0900, "buffer de primitivas (fim)");
-    patch_dword(0x424f90, 0x111700, 0x445c00, "buffer de vertices GL");
+    if (!g_host_aob) {
+        // buffers do motor 4x maiores: mais cenário visível = mais polígonos por quadro
+        patch_dword(0x459f9e, 0xf4240, 0x3d0900, "buffer de primitivas (tamanho)");
+        patch_dword(0x459fa9, 0xf4240, 0x3d0900, "buffer de primitivas (fim)");
+        patch_dword(0x424f90, 0x111700, 0x445c00, "buffer de vertices GL");
+    }
     if (cfg.draw_dist == 100 && !cfg.terrain_max_lod) return;
     static const BYTE e[] = { 0x8b, 0x4c, 0x24, 0x04, 0xa1, 0x74, 0x08, 0x4d, 0x00 };
     r_SetCut = (PFN_SetCut)detour(0x409840, e, sizeof e, (void *)h_SetCut, "distancia de visao");
@@ -8135,7 +8183,9 @@ static void install_object_hooks(void) {
     static const BYTE f2[] = { 0x66, 0x8b, 0x36, 0x03, 0xd1 };
     // bloco 3: 0x45fa7f  mov ecx,[edi] / add esp,0x30          -> volta em 0x45fa84
     static const BYTE f3[] = { 0x8b, 0x0f, 0x83, 0xc4, 0x30 };
-    if (code_eq(0x45f6db, f1, sizeof f1) && code_eq(0x45f8ea, f2, sizeof f2) && code_eq(0x45fa7f, f3, sizeof f3)) {
+    if (g_host_aob) {
+        /* frustum blocks ficam inalterados no modo AoB seguro */
+    } else if (code_eq(0x45f6db, f1, sizeof f1) && code_eq(0x45f8ea, f2, sizeof f2) && code_eq(0x45fa7f, f3, sizeof f3)) {
         BYTE *st, *p;
         st = stub_mem(64); p = st;
         *p++ = 0x0f; *p++ = 0xbf; *p++ = 0x36;                            // movsx esi, word [esi]
@@ -8599,8 +8649,8 @@ static void init(HMODULE self) {
     if (!r_GetProcAddress) r_GetProcAddress = GetProcAddress;
     if (!r_LoadLibraryA) r_LoadLibraryA = LoadLibraryA;
 
-    if (cfg.debug) game_log_install();                 // printf de depuração do jogo -> log
-    if (cfg.unlock_joy)  // jb 0x40f1a0 ("Joystick are not supported in WinNT") -> nops
+    if (!g_host_aob && cfg.debug) game_log_install();                 // printf de depuração do jogo -> log
+    if (!g_host_aob && cfg.unlock_joy)  // jb 0x40f1a0 ("Joystick are not supported in WinNT") -> nops
         patch_bytes(0x40ef48, "\x0f\x82\x52\x02\x00\x00", 6, "\x90\x90\x90\x90\x90\x90");
 
     r_RegQueryValueExA = hook_iat(exe, "ADVAPI32.dll", "RegQueryValueExA", h_RegQueryValueExA);
@@ -8609,30 +8659,35 @@ static void init(HMODULE self) {
     if (!r_RegCloseKey) r_RegCloseKey = RegCloseKey;
     // o jogo abre "..\bin\config.pc" etc. relativo à pasta de trabalho: garante que é a pasta bin
     if (SetCurrentDirectoryA(g_dir)) logf_("pasta de trabalho: %s", g_dir);
-    native_res();
+    if (!g_host_aob) native_res();
     install_widescreen();
     install_draw_distance();
     install_object_hooks();
-    install_node_pool();
-    install_brilho();
-    install_model_fix();
-    hd_load_list();
-    cena_load_index();
-    {   char d[MAX_PATH]; snprintf(d, sizeof d, "%s\\hd", g_dir); DWORD at = GetFileAttributesA(d);
-        g_hud_dir = at != INVALID_FILE_ATTRIBUTES && (at & FILE_ATTRIBUTE_DIRECTORY);
-        if (cfg.hud_hd && g_hud_dir) logf_("HUD HD: pasta hd encontrada (texturas do HUD exportadas para hd\\hud\\fonte)"); }
-    install_pal_hook();
-    install_pad_prompts();
-    install_wide_i();
-    install_text_hook();
-    menu_font_init();
     load_keymap();
-    install_analog_pad();
-    logf_("config: aspect=%d msaa=%d vsync=%d xinput=%d analog_stick=%d unlock_dinput_joystick=%d fps=%d", cfg.aspect, cfg.msaa, cfg.vsync, cfg.xinput, cfg.analog_stick, cfg.unlock_joy, cfg.fps);
-    rec_init();
-    install_pacer();
-    install_scene_fade();
-    install_tags();
+    if (!g_host_aob) {
+        install_node_pool();
+        install_brilho();
+        install_model_fix();
+        hd_load_list();
+        cena_load_index();
+        {   char d[MAX_PATH]; snprintf(d, sizeof d, "%s\\hd", g_dir); DWORD at = GetFileAttributesA(d);
+            g_hud_dir = at != INVALID_FILE_ATTRIBUTES && (at & FILE_ATTRIBUTE_DIRECTORY);
+            if (cfg.hud_hd && g_hud_dir) logf_("HUD HD: pasta hd encontrada (texturas do HUD exportadas para hd\\hud\\fonte)"); }
+        install_pal_hook();
+        install_pad_prompts();
+        install_wide_i();
+        install_text_hook();
+        menu_font_init();
+        install_analog_pad();
+        logf_("config: aspect=%d msaa=%d vsync=%d xinput=%d analog_stick=%d unlock_dinput_joystick=%d fps=%d", cfg.aspect, cfg.msaa, cfg.vsync, cfg.xinput, cfg.analog_stick, cfg.unlock_joy, cfg.fps);
+        rec_init();
+        install_pacer();
+        install_scene_fade();
+        install_tags();
+    } else {
+        logf_("config (AoB): aspect=%d xinput=%d fov=%d draw_distance=%d object_distance=%d lod_distance=%d",
+              cfg.aspect, cfg.xinput, cfg.fov, cfg.draw_dist, cfg.actor_dist, cfg.lod_dist);
+    }
 }
 
 BOOL WINAPI DllMain(HINSTANCE h, DWORD reason, LPVOID r) {
