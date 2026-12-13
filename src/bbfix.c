@@ -69,8 +69,8 @@ static unsigned ga_map(unsigned a) {
 
 // ---------------------------------------------------------------- config / log
 static struct {
-    int enabled, log_gl, aspect, msaa, vsync, xinput, unlock_joy, a_enter, deadzone, cam_stick, swap_ab, language, game_res, background, debug, inv_stick, inv_trig, draw_dist, ssaa, mipmaps, aniso, actor_dist, auto_quality, lod_dist, force_gl, dump_tex, hd_tex, pad_prompts, menu_fill, hires_menu, menu_pad, menu_hd, center_menus, hud_hd, hud_shadow, fps, fps_jump, toon_outline, toon_width, toon_strength, toon_volume, toon_rim, toon_bounce, video_scene, keep_logs, hd_scene, stable_brightness, model_fix, analog_stick, analog_deadzone, analog_curve, rumble, terrain_max_lod, fov, cam_analog, cam_deadzone, cam_sens, cam_curve, cam_vert, cam_inv_y;
-} cfg = { 1, 1, 2, 4, 1, 1, 0, 1, 30, 1, 0, -1, 1, 1, 0, 1, 1, 400, 2, 1, 16, 200, 1, 400, 1, 0, 1, 2, 1, 1, 1, 1, 1, 1, 45, 0, 500, 1, 2, 85, 60, 30, 40, 1, 30, 1, 1, 1, 1, 15, 135, 100, 1, 100, 1, 15, 110, 140, 1, 0 };
+    int enabled, log_gl, aspect, msaa, vsync, xinput, unlock_joy, a_enter, deadzone, cam_stick, swap_ab, language, game_res, background, debug, inv_stick, inv_trig, draw_dist, ssaa, mipmaps, aniso, actor_dist, auto_quality, lod_dist, force_gl, dump_tex, hd_tex, pad_prompts, menu_fill, hires_menu, menu_pad, menu_hd, center_menus, hud_hd, hud_shadow, fps, fps_jump, toon_outline, toon_width, toon_strength, toon_volume, toon_rim, toon_bounce, video_scene, keep_logs, hd_scene, stable_brightness, model_fix, analog_stick, analog_deadzone, analog_curve, rumble, terrain_max_lod, fov, cam_analog, cam_deadzone, cam_sens, cam_curve, cam_vert, cam_inv_y, force_aob;
+} cfg = { 1, 1, 2, 4, 1, 1, 0, 1, 30, 1, 0, -1, 1, 1, 0, 1, 1, 400, 2, 1, 16, 200, 1, 400, 1, 0, 1, 2, 1, 1, 1, 1, 1, 1, 45, 0, 500, 1, 2, 85, 60, 30, 40, 1, 30, 1, 1, 1, 1, 15, 135, 100, 1, 100, 1, 15, 110, 140, 1, 0, 0 };
 static int g_scene_rec;   // [fix] scene_rec=1: diagnóstico das cenas (quadros e fala no log), só para testes
 static int g_scene_fade = 1;   // [video] scene_fade=1: cenas fecham e abrem em 1 s, como no PS1, e a fala termina
 // pós-processamento [postfx]: valores em %
@@ -134,6 +134,7 @@ static void load_config(void) {
     cfg.game_res  = ini_int("video", "native_res", 1);
     cfg.background = ini_int("video", "background", 1);
     cfg.debug     = ini_int("fix", "debug", 0);
+    cfg.force_aob = ini_int("fix", "force_aob", 0) != 0;
     g_scene_rec   = ini_int("fix", "scene_rec", 0);
     g_scene_fade  = ini_int("video", "scene_fade", 1);
     cfg.center_menus = ini_int("game", "center_menus", 1);
@@ -311,8 +312,9 @@ static int check_host(void) {
     }
     int br = size == 880640 && crc == HOST_CRC, intl = size == ADDR_INT_SIZE && crc == ADDR_INT_CRC;
     g_host_aob = 0;
-    if (intl) { g_ga_code = addr_int_code; g_ga_ncode = ADDR_INT_CODE_N; g_ga_data = addr_int_data; g_ga_ndata = ADDR_INT_DATA_N; }
-    if (!br && !intl) {
+    if (intl && !cfg.force_aob) { g_ga_code = addr_int_code; g_ga_ncode = ADDR_INT_CODE_N; g_ga_data = addr_int_data; g_ga_ndata = ADDR_INT_DATA_N; }
+    if ((!br && !intl) || cfg.force_aob) {
+        g_ga_code = NULL; g_ga_ncode = 0; g_ga_data = NULL; g_ga_ndata = 0;
         BYTE *base = (BYTE *)GetModuleHandleA(NULL);
         if (base) {
             IMAGE_DOS_HEADER *dos = (IMAGE_DOS_HEADER *)base;
@@ -333,8 +335,10 @@ static int check_host(void) {
         }
         if (g_aob.matched >= 5) {
             g_host_aob = 1;
-            logf_("exe: %s (%lu bytes, crc32 %08lx) -> bblit2.exe variante reconhecida via AoB (%d/9 ancoras, modo seguro)",
-                  exe, size, crc, g_aob.matched);
+            logf_("exe: %s (%lu bytes, crc32 %08lx) -> modo AoB %s (%d/16 ancoras, %d globais | ws=%d draw64k=%d analog=%d rumble=%d cam=%d)",
+                  exe, size, crc, cfg.force_aob ? "forcado" : "variante", g_aob.matched, g_aob.globals_ok,
+                  aob_has_widescreen(&g_aob), aob_has_draw64k(&g_aob), aob_has_analog(&g_aob),
+                  aob_has_rumble(&g_aob), aob_has_camera(&g_aob));
             return 1;
         }
     }
@@ -1547,6 +1551,7 @@ static void scene_rec_check(void) {
 }
 static HDC g_swap_dc; static int g_swap_gdi;   // última troca do jogo (os quadros extras trocam do mesmo jeito)
 static LONGLONG qpc_freq(void) { static LONGLONG f; if (!f) { LARGE_INTEGER q; QueryPerformanceFrequency(&q); f = q.QuadPart; } return f; }
+static int patch_call_raw(DWORD site, DWORD want, void *fn);
 static int patch_call(DWORD site_br, DWORD expect, void *fn);
 // ---------------------------------------------------------------- 0.18: transição das cenas como no PS1
 // Na troca de fase que envolve uma cena (transicao.c), a imagem da fase que sai escurece em 1 s antes de a próxima
@@ -4438,14 +4443,16 @@ static int __cdecl bbfix_walk(void *node) {
     return r;
 }
 // troca um "call alvo" (E8) do jogo por "call fn", conferindo o alvo antes
-static int patch_call(DWORD site_br, DWORD expect, void *fn) {
-    DWORD site = GA(site_br), want = GA(expect);
+static int patch_call_raw(DWORD site, DWORD want, void *fn) {
     BYTE *p = (BYTE *)site;
-    if (!site || !want || p[0] != 0xE8 || site + 5 + *(DWORD *)(p + 1) != want) { logf_("patch %08lx: chamada inesperada, ignorado", site_br); return 0; }
+    if (!site || !want || p[0] != 0xE8 || site + 5 + *(DWORD *)(p + 1) != want) { logf_("patch %08lx: chamada inesperada, ignorado", site); return 0; }
     DWORD rel = (DWORD)(ULONG_PTR)fn - (site + 5), old;
     VirtualProtect(p + 1, 4, PAGE_EXECUTE_READWRITE, &old); memcpy(p + 1, &rel, 4); VirtualProtect(p + 1, 4, old, &old);
     FlushInstructionCache(GetCurrentProcess(), p, 5);
     return 1;
+}
+static int patch_call(DWORD site_br, DWORD expect, void *fn) {
+    return patch_call_raw(GA(site_br), GA(expect), fn);
 }
 // Sprites, sombras, brilhos, partículas e efeitos de tela: o renderizador OpenGL guarda as primitivas 2D em ponteiros
 // globais (0x425635..0x42568f, 0x41ee1c), e 0x4281a3 chama 0x427be0 direto. Cada uma pega posições do pool somando em
@@ -6191,20 +6198,31 @@ static void __cdecl bbfix_cam_update(BYTE *actor) {
 
 static void install_analog_pad(void) {
     if (!cfg.xinput) return;
-    int h1 = patch_call(0x46156e, 0x40e750, (void *)bbfix_pad_poll);
-    int h2 = patch_call(0x46137f, 0x460f10, (void *)bbfix_analog_decode);
-    static const DWORD rsites[4] = { 0x461468, 0x46114c, 0x46173a, 0x46178b };
-    int nr = 0;
-    for (int i = 0; i < 4; i++) nr += patch_call(rsites[i], 0x460da0, (void *)bbfix_pad_rumble);
+    int h1 = 0, h2 = 0, nr = 0, rtot = 4, hc1 = 0, hc2 = 0;
+    if (!g_host_aob || aob_has_analog(&g_aob)) {
+        h1 = patch_call(0x46156e, 0x40e750, (void *)bbfix_pad_poll);
+        h2 = patch_call(0x46137f, 0x460f10, (void *)bbfix_analog_decode);
+    }
+    if (!g_host_aob) {
+        static const DWORD rsites[4] = { 0x461468, 0x46114c, 0x46173a, 0x46178b };
+        for (int i = 0; i < 4; i++) nr += patch_call(rsites[i], 0x460da0, (void *)bbfix_pad_rumble);
+    } else if (aob_has_rumble(&g_aob)) {
+        rtot = g_aob.rumble_ncalls;
+        for (int i = 0; i < g_aob.rumble_ncalls; i++) nr += patch_call_raw(g_aob.rumble_calls[i], g_aob.rumble_fn, (void *)bbfix_pad_rumble);
+    } else {
+        rtot = 0;
+    }
     if (h1 && h2) {
         g_analog_hook_ok = 1;
-        logf_("controle 360: analogico nativo ativo (zona morta %d%%, curva %d%%, vibracao %d%%, ganchos rumble %d/4)",
-              cfg.analog_deadzone, cfg.analog_curve, cfg.rumble, nr);
+        logf_("controle 360: analogico nativo ativo (zona morta %d%%, curva %d%%, vibracao %d%%, ganchos rumble %d/%d)",
+              cfg.analog_deadzone, cfg.analog_curve, cfg.rumble, nr, rtot);
     } else {
-        logf_("controle 360: gancho indisponivel nesta versao (poll=%d dec=%d rumble=%d/4), mantendo 8 direcoes", h1, h2, nr);
+        logf_("controle 360: gancho indisponivel nesta versao (poll=%d dec=%d rumble=%d/%d), mantendo 8 direcoes", h1, h2, nr, rtot);
     }
-    int hc1 = patch_call(0x439b4b, 0x437770, (void *)bbfix_cam_orbit);
-    int hc2 = patch_call(0x45eed6, 0x439670, (void *)bbfix_cam_update);
+    if (!g_host_aob || aob_has_camera(&g_aob)) {
+        hc1 = patch_call(0x439b4b, 0x437770, (void *)bbfix_cam_orbit);
+        hc2 = patch_call(0x45eed6, 0x439670, (void *)bbfix_cam_update);
+    }
     if (hc1 && hc2) {
         g_cam_hook_ok = 1;
         logf_("camera analogica: stick direito ativo (zona morta %d%%, sens %d%%, curva %d%%, vertical=%d, invY=%d)",
@@ -7976,7 +7994,7 @@ static void __cdecl h_SetScreen(int w, int h, int bw, int bh) {
 static void patch_dword(DWORD va, DWORD expect, DWORD val, const char *name);
 static void *detour(DWORD va, const BYTE *expect, int n, void *hook, const char *name);
 static void install_widescreen(void) {
-    if (!g_host_aob) {
+    if (!g_host_aob || aob_has_widescreen(&g_aob)) {
         static const BYTE expect[] = { 0x8b, 0x4c, 0x24, 0x04, 0x8b, 0x44, 0x24, 0x0c };
         BYTE *site = (BYTE *)GA(0x405ef0);
         if (!code_eq(0x405ef0, expect, sizeof expect)) { logf_("widescreen: bytes inesperados em 0x405ef0, desligado"); }
@@ -7991,12 +8009,14 @@ static void install_widescreen(void) {
                 VirtualProtect(site, 5, old, &old);
                 FlushInstructionCache(GetCurrentProcess(), site, 5);
                 logf_("widescreen: gancho em 0x405ef0 instalado");
-                patch_dword(0x404dda, GA(0x639ec4), (DWORD)&g_hud_w, "HUD 3D");   // mov ecx, [0x639ec4] -> mov ecx, [g_hud_w]
-                if (*(DWORD *)GA(0x404dda) == (DWORD)&g_hud_w) logf_("HUD 3D: icones alinhados ao 4:3 central");
+                if (GA(0x404dda)) {
+                    patch_dword(0x404dda, GA(0x639ec4), (DWORD)&g_hud_w, "HUD 3D");   // mov ecx, [0x639ec4] -> mov ecx, [g_hud_w]
+                    if (*(DWORD *)GA(0x404dda) == (DWORD)&g_hud_w) logf_("HUD 3D: icones alinhados ao 4:3 central");
+                }
             }
         }
     } else {
-        logf_("widescreen: modo AoB seguro ativo (FOV habilitado; corte de tela widescreen completo desligado)");
+        logf_("widescreen: globais AoB ausentes, corte de tela widescreen completo desligado");
     }
     static const BYTE fov_expect[] = { 0xdb, 0x44, 0x24, 0x04, 0x8b, 0x4c, 0x24, 0x04 };
     if (GA(0x4061f0)) {
@@ -8024,7 +8044,7 @@ static void __cdecl h_SetCut(int a, int b) {
         static int last_a = -1, last_b = -1, n;
         if ((a != last_a || b != last_b) && n < 40) { n++; last_a = a; last_b = b; logf_("distancia: corte %d/%d -> %d/%d", a, b, a2, b2); }
     }
-    if (g_host_aob) {
+    if (g_host_aob && !aob_has_draw64k(&g_aob)) {
         if (a2 > 0x7fff) a2 = 0x7fff;
         if (b2 > 0x7fff) b2 = 0x7fff;
         r_SetCut(a2, b2);
@@ -8082,7 +8102,7 @@ static void patch_dword(DWORD va, DWORD expect, DWORD val, const char *name) {  
     FlushInstructionCache(GetCurrentProcess(), p, 4);
 }
 static void install_draw_distance(void) {
-    if (!g_host_aob) {
+    if (!g_host_aob || (GA(0x459f9e) && GA(0x459fa9) && GA(0x424f90))) {
         // buffers do motor 4x maiores: mais cenário visível = mais polígonos por quadro
         patch_dword(0x459f9e, 0xf4240, 0x3d0900, "buffer de primitivas (tamanho)");
         patch_dword(0x459fa9, 0xf4240, 0x3d0900, "buffer de primitivas (fim)");
@@ -8183,8 +8203,8 @@ static void install_object_hooks(void) {
     static const BYTE f2[] = { 0x66, 0x8b, 0x36, 0x03, 0xd1 };
     // bloco 3: 0x45fa7f  mov ecx,[edi] / add esp,0x30          -> volta em 0x45fa84
     static const BYTE f3[] = { 0x8b, 0x0f, 0x83, 0xc4, 0x30 };
-    if (g_host_aob) {
-        /* frustum blocks ficam inalterados no modo AoB seguro */
+    if (g_host_aob && (!GA(0x45f6db) || !GA(0x45f8ea) || !GA(0x45fa7f))) {
+        /* frustum blocks ficam inalterados sem ancoras completas */
     } else if (code_eq(0x45f6db, f1, sizeof f1) && code_eq(0x45f8ea, f2, sizeof f2) && code_eq(0x45fa7f, f3, sizeof f3)) {
         BYTE *st, *p;
         st = stub_mem(64); p = st;
@@ -8664,6 +8684,7 @@ static void init(HMODULE self) {
     install_draw_distance();
     install_object_hooks();
     load_keymap();
+    install_analog_pad();
     if (!g_host_aob) {
         install_node_pool();
         install_brilho();
@@ -8678,7 +8699,6 @@ static void init(HMODULE self) {
         install_wide_i();
         install_text_hook();
         menu_font_init();
-        install_analog_pad();
         logf_("config: aspect=%d msaa=%d vsync=%d xinput=%d analog_stick=%d unlock_dinput_joystick=%d fps=%d", cfg.aspect, cfg.msaa, cfg.vsync, cfg.xinput, cfg.analog_stick, cfg.unlock_joy, cfg.fps);
         rec_init();
         install_pacer();
