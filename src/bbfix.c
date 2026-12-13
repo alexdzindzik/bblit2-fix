@@ -18,6 +18,9 @@
 #include "hud_math.h"
 #include "pad_cursor.h"
 #include "pad_icons.h"
+#include "pad_analog.h"
+#include "view_ext.h"
+#include "cam_analog.h"
 #include "glyph_adv.h"
 #include "menu_center.h"
 #include "glrec.h"
@@ -43,9 +46,10 @@
 #include "lang.h"
 #include "transicao.h"
 #include "addr_int.h"
+#include "aob.h"
 
 #ifndef FIX_VERSION
-#define FIX_VERSION "0.18.1"
+#define FIX_VERSION "0.19.0"
 #endif
 
 // ---------------------------------------------------------------- versões do bblit2.exe
@@ -54,7 +58,10 @@
 // tools/versoes/mapa_enderecos.py; com o brasileiro, GA() devolve o próprio endereço.
 static const ADDR_SEG *g_ga_code, *g_ga_data;
 static int g_ga_ncode, g_ga_ndata;
+static int g_host_aob;
+static AOB_ANCHORS g_aob;
 static unsigned ga_map(unsigned a) {
+    if (g_host_aob) return aob_map_va(&g_aob, a);
     if (!g_ga_code) return a;
     return a < 0x481000 ? addr_map(g_ga_code, g_ga_ncode, a) : addr_map(g_ga_data, g_ga_ndata, a);
 }
@@ -62,8 +69,8 @@ static unsigned ga_map(unsigned a) {
 
 // ---------------------------------------------------------------- config / log
 static struct {
-    int enabled, log_gl, aspect, msaa, vsync, xinput, unlock_joy, a_enter, deadzone, cam_stick, swap_ab, language, game_res, background, debug, inv_stick, inv_trig, draw_dist, ssaa, mipmaps, aniso, actor_dist, auto_quality, lod_dist, force_gl, dump_tex, hd_tex, pad_prompts, menu_fill, hires_menu, menu_pad, menu_hd, center_menus, hud_hd, hud_shadow, fps, fps_jump, toon_outline, toon_width, toon_strength, toon_volume, toon_rim, toon_bounce, video_scene, keep_logs, hd_scene, stable_brightness, model_fix;
-} cfg = { 1, 1, 2, 4, 1, 1, 0, 1, 30, 1, 0, -1, 1, 1, 0, 1, 1, 400, 2, 1, 16, 200, 1, 400, 1, 0, 1, 2, 1, 1, 1, 1, 1, 1, 45, 0, 500, 1, 2, 85, 60, 30, 40, 1, 30, 1, 1, 1 };
+    int enabled, log_gl, aspect, msaa, vsync, xinput, unlock_joy, a_enter, deadzone, cam_stick, swap_ab, language, game_res, background, debug, inv_stick, inv_trig, draw_dist, ssaa, mipmaps, aniso, actor_dist, auto_quality, lod_dist, force_gl, dump_tex, hd_tex, pad_prompts, menu_fill, hires_menu, menu_pad, menu_hd, center_menus, hud_hd, hud_shadow, fps, fps_jump, toon_outline, toon_width, toon_strength, toon_volume, toon_rim, toon_bounce, video_scene, keep_logs, hd_scene, stable_brightness, model_fix, analog_stick, analog_deadzone, analog_curve, rumble, terrain_max_lod, fov, cam_analog, cam_deadzone, cam_sens, cam_curve, cam_vert, cam_inv_y;
+} cfg = { 1, 1, 2, 4, 1, 1, 0, 1, 30, 1, 0, -1, 1, 1, 0, 1, 1, 400, 2, 1, 16, 200, 1, 400, 1, 0, 1, 2, 1, 1, 1, 1, 1, 1, 45, 0, 500, 1, 2, 85, 60, 30, 40, 1, 30, 1, 1, 1, 1, 15, 135, 100, 1, 100, 1, 15, 110, 140, 1, 0 };
 static int g_scene_rec;   // [fix] scene_rec=1: diagnóstico das cenas (quadros e fala no log), só para testes
 static int g_scene_fade = 1;   // [video] scene_fade=1: cenas fecham e abrem em 1 s, como no PS1, e a fala termina
 // pós-processamento [postfx]: valores em %
@@ -113,6 +120,13 @@ static void load_config(void) {
     cfg.unlock_joy= ini_int("pad", "unlock_dinput_joystick", 0);
     cfg.a_enter   = ini_int("pad", "a_is_enter", 1);
     cfg.deadzone  = ini_int("pad", "deadzone", 30);
+    cfg.analog_stick    = ini_int("pad", "analog_stick", 1) != 0;
+    cfg.analog_deadzone = ini_int("pad", "analog_deadzone", 15);
+    if (cfg.analog_deadzone < 0) cfg.analog_deadzone = 0; else if (cfg.analog_deadzone > 50) cfg.analog_deadzone = 50;
+    cfg.analog_curve    = ini_int("pad", "analog_curve", 135);
+    if (cfg.analog_curve < 100) cfg.analog_curve = 100; else if (cfg.analog_curve > 250) cfg.analog_curve = 250;
+    cfg.rumble          = ini_int("pad", "rumble", 100);
+    if (cfg.rumble < 0) cfg.rumble = 0; else if (cfg.rumble > 100) cfg.rumble = 100;
     cfg.cam_stick = ini_int("pad", "right_stick_camera", 1);
     cfg.swap_ab   = ini_int("pad", "swap_ab", 0);
     cfg.menu_pad  = ini_int("pad", "menu_navigation", 1);
@@ -125,7 +139,18 @@ static void load_config(void) {
     cfg.center_menus = ini_int("game", "center_menus", 1);
     cfg.inv_stick = ini_int("pad", "invert_camera_stick", 1);
     cfg.inv_trig  = ini_int("pad", "invert_camera_triggers", 1);
+    cfg.cam_analog   = ini_int("pad", "analog_camera", 1) != 0;
+    cfg.cam_deadzone = ini_int("pad", "camera_deadzone", 15);
+    if (cfg.cam_deadzone < 0) cfg.cam_deadzone = 0; else if (cfg.cam_deadzone > 50) cfg.cam_deadzone = 50;
+    cfg.cam_sens     = ini_int("pad", "camera_sensitivity", 110);
+    if (cfg.cam_sens < 30) cfg.cam_sens = 30; else if (cfg.cam_sens > 250) cfg.cam_sens = 250;
+    cfg.cam_curve    = ini_int("pad", "camera_curve", 140);
+    if (cfg.cam_curve < 100) cfg.cam_curve = 100; else if (cfg.cam_curve > 250) cfg.cam_curve = 250;
+    cfg.cam_vert     = ini_int("pad", "camera_vertical", 1) != 0;
+    cfg.cam_inv_y    = ini_int("pad", "invert_camera_y", 0) != 0;
     cfg.draw_dist = ini_int("video", "draw_distance", 400);
+    cfg.terrain_max_lod = ini_int("video", "terrain_max_lod", 1) ? 1 : 0;
+    cfg.fov       = ini_int("video", "fov", 100);
     cfg.ssaa      = ini_int("video", "supersampling", 2);
     if (cfg.ssaa < 1) cfg.ssaa = 1;
     if (cfg.ssaa > 4) cfg.ssaa = 4;
@@ -133,12 +158,16 @@ static void load_config(void) {
     cfg.video_scene = ini_int("video", "color_adjust_scene", 1);   // 0.15: menu Vídeo no fim da cena (rosto da Vovó)
     cfg.aniso     = ini_int("video", "anisotropy", 16);
     cfg.actor_dist = ini_int("video", "object_distance", 200);
-    if (cfg.actor_dist < 100) cfg.actor_dist = 100;
-    if (cfg.actor_dist > 400) cfg.actor_dist = 400;
+    if (cfg.actor_dist != 0) {
+        if (cfg.actor_dist < 100) cfg.actor_dist = 100;
+        if (cfg.actor_dist > 1000) cfg.actor_dist = 1000;
+    }
     cfg.auto_quality = ini_int("video", "auto_quality", 1);
     cfg.lod_dist  = ini_int("video", "lod_distance", 400);
-    if (cfg.lod_dist < 100) cfg.lod_dist = 100;
-    if (cfg.lod_dist > 1000) cfg.lod_dist = 1000;
+    if (cfg.lod_dist != 0) {
+        if (cfg.lod_dist < 100) cfg.lod_dist = 100;
+        if (cfg.lod_dist > 2000) cfg.lod_dist = 2000;
+    }
     cfg.force_gl  = ini_int("video", "force_opengl", 1);
     cfg.dump_tex  = ini_int("fix", "dump_textures", 0);
     cfg.keep_logs = ini_int("fix", "keep_logs", 30);   // logs das sessões anteriores em bin\logs (0 = não guarda)
@@ -165,8 +194,8 @@ static void load_config(void) {
     CLAMP_(fx.bloom, 0, 100); CLAMP_(fx.threshold, 0, 100); CLAMP_(fx.sharpen, 0, 100);
     CLAMP_(fx.saturation, 0, 200); CLAMP_(fx.contrast, 50, 150); CLAMP_(fx.vignette, 0, 100);
     CLAMP_(fx.brightness, 50, 200);
-    if (cfg.draw_dist < 50) cfg.draw_dist = 50;
-    if (cfg.draw_dist > 400) cfg.draw_dist = 400;
+    CLAMP_(cfg.fov, 75, 140);
+    if (cfg.draw_dist != 0) CLAMP_(cfg.draw_dist, 50, 800);
 }
 
 // ---------------------------------------------------------------- host check / memory patch
@@ -176,7 +205,7 @@ static int host_ok;
 static int code_eq(DWORD va, const void *expect, int n) {
     DWORD a = GA(va);
     if (!a) return 0;
-    if (!g_ga_code) return !memcmp((const void *)a, expect, n);
+    if (!g_ga_code && !g_host_aob) return !memcmp((const void *)a, expect, n);
     return addr_code_match((const unsigned char *)a, a, (const unsigned char *)expect, va, n, ga_map);
 }
 static int patch_bytes(DWORD va, const char *expect, int n, const char *repl) {
@@ -281,7 +310,34 @@ static int check_host(void) {
         CloseHandle(h);
     }
     int br = size == 880640 && crc == HOST_CRC, intl = size == ADDR_INT_SIZE && crc == ADDR_INT_CRC;
+    g_host_aob = 0;
     if (intl) { g_ga_code = addr_int_code; g_ga_ncode = ADDR_INT_CODE_N; g_ga_data = addr_int_data; g_ga_ndata = ADDR_INT_DATA_N; }
+    if (!br && !intl) {
+        BYTE *base = (BYTE *)GetModuleHandleA(NULL);
+        if (base) {
+            IMAGE_DOS_HEADER *dos = (IMAGE_DOS_HEADER *)base;
+            if (dos->e_magic == IMAGE_DOS_SIGNATURE) {
+                IMAGE_NT_HEADERS *nt = (IMAGE_NT_HEADERS *)(base + dos->e_lfanew);
+                if (nt->Signature == IMAGE_NT_SIGNATURE) {
+                    IMAGE_SECTION_HEADER *sec = IMAGE_FIRST_SECTION(nt);
+                    for (WORD i = 0; i < nt->FileHeader.NumberOfSections; i++, sec++) {
+                        if (memcmp(sec->Name, ".text", 5) == 0 && sec->Misc.VirtualSize > 0) {
+                            unsigned tva = (unsigned)(ULONG_PTR)(base + sec->VirtualAddress);
+                            aob_resolve_anchors((const unsigned char *)(base + sec->VirtualAddress),
+                                                (size_t)sec->Misc.VirtualSize, tva, &g_aob);
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+        if (g_aob.matched >= 5) {
+            g_host_aob = 1;
+            logf_("exe: %s (%lu bytes, crc32 %08lx) -> bblit2.exe variante reconhecida via AoB (%d/9 ancoras, modo seguro)",
+                  exe, size, crc, g_aob.matched);
+            return 1;
+        }
+    }
     logf_("exe: %s (%lu bytes, crc32 %08lx) -> %s", exe, size, crc,
           br ? "bblit2.exe PT-BR reconhecido" : intl ? "bblit2.exe internacional reconhecido (enderecos traduzidos)" :
           "versao NAO suportada: mod desligado (so o proxy dinput fica ativo)");
@@ -5849,11 +5905,14 @@ static BOOL WINAPI h_PeekMessageA(LPMSG m, HWND w, UINT a, UINT b, UINT f) {
     return r_PeekMessageA(m, w, a, b, f);
 }
 
-// ---------------------------------------------------------------- controle XInput -> teclas do jogo
+// ---------------------------------------------------------------- controle XInput -> teclas do jogo + analógico 360° nativo
 typedef struct { WORD wButtons; BYTE bLeftTrigger, bRightTrigger; SHORT sThumbLX, sThumbLY, sThumbRX, sThumbRY; } XPAD;
 typedef struct { DWORD dwPacketNumber; XPAD Gamepad; } XSTATE;
+typedef struct { WORD wLeftMotorSpeed, wRightMotorSpeed; } XVIB;
 typedef DWORD (WINAPI *PFN_XGetState)(DWORD, XSTATE *);
+typedef DWORD (WINAPI *PFN_XSetState)(DWORD, XVIB *);
 static PFN_XGetState x_GetState;
+static PFN_XSetState x_SetState;
 enum { XB_UP = 1, XB_DOWN = 2, XB_LEFT = 4, XB_RIGHT = 8, XB_START = 0x10, XB_BACK = 0x20, XB_LS = 0x40, XB_RS = 0x80,
        XB_LB = 0x100, XB_RB = 0x200, XB_A = 0x1000, XB_B = 0x2000, XB_X = 0x4000, XB_Y = 0x8000 };
 
@@ -5901,6 +5960,21 @@ static int game_has_focus(void) {
 
 static void init_xinput(void);
 static volatile int g_sim_pad;                  // debug F8: 0 = controle real, 1 = finge desconectado, 2 = finge conectado
+static volatile int g_pad_port = -1, g_pad_lx, g_pad_ly, g_pad_rx, g_pad_ry;
+static volatile int g_analog_hook_ok, g_analog_off, g_cam_hook_ok, g_cam_analog_off;
+static volatile DWORD g_analog_tick;
+static WORD g_vib_last_l, g_vib_last_r;
+static int g_vib_port = -1;
+
+static void pad_rumble_stop(void) {
+    if (x_SetState && g_vib_port >= 0 && (g_vib_last_l || g_vib_last_r)) {
+        XVIB v = { 0, 0 };
+        x_SetState((DWORD)g_vib_port, &v);
+    }
+    g_vib_last_l = g_vib_last_r = 0;
+    g_vib_port = -1;
+}
+
 static void poll_pad(void) {
     static int xi_init;
     if (!xi_init) { xi_init = 1; init_xinput(); }
@@ -5910,21 +5984,25 @@ static void poll_pad(void) {
     if (now - last_tick < 4) return;  // GetKeyboardState pode ser chamado várias vezes por quadro
     last_tick = now;
     memset(g_padkeys, 0, sizeof g_padkeys); memset(g_paddik, 0, sizeof g_paddik);
-    if (!x_GetState || !cfg.xinput) return;
+    if (!x_GetState || !cfg.xinput) { g_pad_port = -1; g_pad_lx = g_pad_ly = g_pad_rx = g_pad_ry = 0; pad_rumble_stop(); return; }
     XSTATE st; int got = -1;
     for (DWORD i = 0; i < 4 && got < 0; i++) if (x_GetState(i, &st) == 0) got = (int)i;
     if (g_sim_pad == 1) got = -1;                   // debug F8: finge que o controle foi desconectado
     int shown = g_sim_pad == 2 || got >= 0;         // debug F8: finge que há controle (só para os ícones)
     if (shown != (have_pad == 1)) { have_pad = shown; g_pad_on = have_pad; logf_(have_pad ? "controle XInput conectado (porta %d)" : "controle XInput desconectado", got); }
+    g_pad_port = got;
     (void)last_ok_log;
-    if (got < 0 || !game_has_focus()) return;
+    if (got < 0 || !game_has_focus()) { g_pad_lx = g_pad_ly = g_pad_rx = g_pad_ry = 0; pad_rumble_stop(); return; }
     XPAD *p = &st.Gamepad;
+    g_pad_lx = p->sThumbLX; g_pad_ly = p->sThumbLY;
+    g_pad_rx = p->sThumbRX; g_pad_ry = p->sThumbRY;
     WORD b = p->wButtons;
     if (cfg.swap_ab) { WORD a = b & XB_A, bb = b & XB_B; b &= ~(XB_A | XB_B); if (a) b |= XB_B; if (bb) b |= XB_A; }
+    int native_in_game = g_analog_hook_ok && cfg.analog_stick && !g_analog_off && (now - g_analog_tick < 250);
     int dz = 32767 * cfg.deadzone / 100;
     double lx = p->sThumbLX, ly = p->sThumbLY, mag = sqrt(lx * lx + ly * ly);
     int up = 0, down = 0, left = 0, right = 0;
-    if (mag > dz) {  // 8 direções com setores de 45°
+    if (!native_in_game && mag > dz) {  // fallback 8 direções quando fora das fases ou desativado via INI/F10
         double a = atan2(ly, lx) * 180.0 / 3.14159265358979;
         if (a > 22.5 && a < 157.5) up = 1;
         if (a < -22.5 && a > -157.5) down = 1;
@@ -5959,10 +6037,13 @@ static void poll_pad(void) {
         if (cfg.inv_trig) { int t = lt; lt = rt; rt = t; }
         caml |= lt; camr |= rt;
     }
-    if (cfg.cam_stick) {   // analógico direito (invert_camera_stick troca o lado)
-        int sl = p->sThumbRX < -16000, sr = p->sThumbRX > 16000;
-        if (cfg.inv_stick) { int t = sl; sl = sr; sr = t; }
-        caml |= sl; camr |= sr;
+    if (cfg.cam_stick) {   // analógico direito: proporcional pelo gancho da câmera (ou digital se indisponível/desativado)
+        int cam_analog_active = g_cam_hook_ok && cfg.cam_analog && !g_cam_analog_off && (now - g_analog_tick < 250);
+        if (!cam_analog_active) {
+            int sl = p->sThumbRX < -16000, sr = p->sThumbRX > 16000;
+            if (cfg.inv_stick) { int t = sl; sl = sr; sr = t; }
+            caml |= sl; camr |= sr;
+        }
     }
     if (b & XB_RS) caml = camr = 1;   // visão em primeira pessoa = as duas teclas de câmera
     if (caml) PRESS(g_vk[K_CAML], g_dik[K_CAML]);
@@ -5991,9 +6072,146 @@ static void init_xinput(void) {
     const char *names[] = { "xinput1_4.dll", "xinput1_3.dll", "xinput9_1_0.dll" };
     for (int i = 0; i < 3 && !x_GetState; i++) {
         HMODULE m = LoadLibraryA(names[i]);
-        if (m) { x_GetState = (PFN_XGetState)GetProcAddress(m, "XInputGetState"); if (x_GetState) logf_("XInput: %s", names[i]); }
+        if (m) {
+            x_GetState = (PFN_XGetState)GetProcAddress(m, "XInputGetState");
+            x_SetState = (PFN_XSetState)GetProcAddress(m, "XInputSetState");
+            if (x_GetState) logf_("XInput: %s (vibracao=%s)", names[i], x_SetState ? "ok" : "indisponivel");
+        }
     }
     if (!x_GetState) logf_("XInput indisponivel");
+}
+
+// Ganchos nativos do controle DualShock PS1 (Marco 4):
+// 1) bbfix_pad_poll (0x46156e -> 0x40e750): injeta pacote 0x73 no buffer do jogador 1
+// 2) bbfix_analog_decode (0x46137f -> 0x460f10): escreve sx/sy proporcionais e bits de direção sem trava axial
+// 3) bbfix_pad_rumble (0x461468, 0x46114c, 0x46173a, 0x46178b -> 0x460da0): lê 0x4d2bc3..0x4d2bc9 -> XInputSetState
+static void __cdecl bbfix_pad_poll(void) {
+    ((void (__cdecl *)(void))GA(0x40e750))();
+    poll_pad();
+    g_analog_tick = GetTickCount();
+    if (cfg.xinput && cfg.analog_stick && !g_analog_off && g_pad_on && g_pad_port >= 0 && game_has_focus()) {
+        BYTE *buf1 = *(BYTE *volatile *)GA(0x4d0d9c);
+        if (buf1) {
+            buf1[0] = 0x00;
+            buf1[1] = 0x73;
+            buf1[4] = 0x7f;
+            buf1[5] = 0x7f;
+            buf1[6] = pad_analog_ps1_byte(g_pad_lx, 0);
+            buf1[7] = pad_analog_ps1_byte(g_pad_ly, 1);
+        }
+    }
+}
+
+static void __cdecl bbfix_analog_decode(const BYTE *pad_buf, WORD *out_pad, unsigned player, unsigned stick_off) {
+    if (player == 0 && stick_off == 6 && cfg.xinput && cfg.analog_stick && !g_analog_off &&
+        g_pad_on && g_pad_port >= 0 && game_has_focus()) {
+        signed char sx = 0, sy = 0;
+        unsigned short dir_mask = 0;
+        pad_analog_stick(g_pad_lx, g_pad_ly, cfg.analog_deadzone, cfg.analog_curve, &sx, &sy, &dir_mask);
+        for (int k = 0; k < 4; k++) out_pad[k] = (WORD)((out_pad[k] & ~PAD_DIR_MASK) | dir_mask);
+        *(signed char *)((BYTE *)out_pad + 12) = sx;
+        *(signed char *)((BYTE *)out_pad + 13) = sy;
+        return;
+    }
+    ((void (__cdecl *)(const BYTE *, WORD *, unsigned, unsigned))GA(0x460f10))(pad_buf, out_pad, player, stick_off);
+}
+
+static void __cdecl bbfix_pad_rumble(unsigned player) {
+    if ((player & 0xffffu) != 0) {
+        ((void (__cdecl *)(unsigned))GA(0x460da0))(player);
+        return;
+    }
+    if (!cfg.xinput || cfg.rumble <= 0 || !x_SetState || !g_pad_on || g_pad_port < 0) {
+        pad_rumble_stop();
+        ((void (__cdecl *)(unsigned))GA(0x460da0))(player);
+        return;
+    }
+    BYTE *ctx = *(BYTE *volatile *)GA(0x639f70);
+    int paused = (ctx && ctx[0x8a] != 0) || (*(volatile BYTE *)GA(0x4d28e9) != 0) ||
+                 (*(volatile WORD *)GA(0x4d5d7a) != 0) || (*(volatile BYTE *)GA(0x4d0788) != 0);
+    int active = !paused && game_has_focus();
+    PAD_RUMBLE_REG *reg = (PAD_RUMBLE_REG *)GA(0x4d2bc3);
+    const unsigned char *pat = (const unsigned char *)GA(0x4d28e0);
+    unsigned short left = 0, right = 0;
+    pad_rumble_step(reg, pat, active, cfg.rumble, &left, &right);
+    int port = g_pad_port;
+    if (g_vib_port != port || left != g_vib_last_l || right != g_vib_last_r) {
+        if (g_vib_port >= 0 && g_vib_port != port && (g_vib_last_l || g_vib_last_r)) pad_rumble_stop();
+        XVIB vib = { left, right };
+        x_SetState((DWORD)port, &vib);
+        g_vib_port = port;
+        g_vib_last_l = left;
+        g_vib_last_r = right;
+    }
+}
+
+static void __cdecl bbfix_cam_orbit(BYTE *actor, int *cam) {
+    if (actor && cam && ((~*(DWORD *)(actor + 0xc) >> 10) & 1) == 0 &&
+        cfg.xinput && cfg.cam_stick && cfg.cam_analog && !g_cam_analog_off &&
+        g_pad_on && g_pad_port >= 0 && game_has_focus()) {
+        if ((cam[0x38] & 0x200) != 0) {
+            BYTE *pad_base = *(BYTE *volatile *)GA(0x639f70);
+            WORD u4 = pad_base ? *(WORD *)(pad_base + 8) : 0;
+            int cut = *(volatile BYTE *)GA(0x4d28e9) != 0;
+            if ((cam[0x38] & 0x38) == 0 && (u4 & 4) == 0 && (*(DWORD *)(actor + 0x20) & 0x2000000) == 0 &&
+                !cut && cam[0x11] == 0 && (cam[0xf] & 0x220000) == 0) {
+                if ((u4 & 3) == 0) {
+                    int delta = cam_analog_yaw_delta(g_pad_rx, cfg.cam_deadzone, cfg.cam_sens, cfg.cam_curve, cfg.inv_stick);
+                    cam[0x39] = cam_analog_yaw_apply(cam[0x39], delta, 0);
+                }
+            }
+            if (cfg.cam_vert && !cut && (cam[0x38] & 0x38) == 0) {
+                int reset = ((u4 & 8) != 0) || ((u4 & 4) != 0);
+                cam[0x49] = cam_analog_height_step(cam[0x49], g_pad_ry, cfg.cam_deadzone, cfg.cam_sens, cfg.cam_curve, cfg.cam_inv_y, reset);
+            }
+        }
+    }
+    ((void (__cdecl *)(BYTE *, int *))GA(0x437770))(actor, cam);
+}
+
+static void __cdecl bbfix_cam_update(BYTE *actor) {
+    if (actor && ((~*(DWORD *)(actor + 0xc) >> 10) & 1) == 0 &&
+        cfg.xinput && cfg.cam_stick && cfg.cam_analog && !g_cam_analog_off &&
+        g_pad_on && g_pad_port >= 0 && game_has_focus()) {
+        BYTE *pad_base = *(BYTE *volatile *)GA(0x639f70);
+        if (pad_base) {
+            signed char osx = (signed char)pad_base[0x14], osy = (signed char)pad_base[0x15];
+            signed char nsx = osx, nsy = osy;
+            cam_analog_aim_blend(osx, osy, g_pad_rx, g_pad_ry, cfg.cam_deadzone, cfg.cam_sens, cfg.cam_curve, cfg.cam_inv_y, &nsx, &nsy);
+            pad_base[0x14] = (BYTE)nsx;
+            pad_base[0x15] = (BYTE)nsy;
+            ((void (__cdecl *)(BYTE *))GA(0x439670))(actor);
+            pad_base[0x14] = (BYTE)osx;
+            pad_base[0x15] = (BYTE)osy;
+            return;
+        }
+    }
+    ((void (__cdecl *)(BYTE *))GA(0x439670))(actor);
+}
+
+static void install_analog_pad(void) {
+    if (!cfg.xinput) return;
+    int h1 = patch_call(0x46156e, 0x40e750, (void *)bbfix_pad_poll);
+    int h2 = patch_call(0x46137f, 0x460f10, (void *)bbfix_analog_decode);
+    static const DWORD rsites[4] = { 0x461468, 0x46114c, 0x46173a, 0x46178b };
+    int nr = 0;
+    for (int i = 0; i < 4; i++) nr += patch_call(rsites[i], 0x460da0, (void *)bbfix_pad_rumble);
+    if (h1 && h2) {
+        g_analog_hook_ok = 1;
+        logf_("controle 360: analogico nativo ativo (zona morta %d%%, curva %d%%, vibracao %d%%, ganchos rumble %d/4)",
+              cfg.analog_deadzone, cfg.analog_curve, cfg.rumble, nr);
+    } else {
+        logf_("controle 360: gancho indisponivel nesta versao (poll=%d dec=%d rumble=%d/4), mantendo 8 direcoes", h1, h2, nr);
+    }
+    int hc1 = patch_call(0x439b4b, 0x437770, (void *)bbfix_cam_orbit);
+    int hc2 = patch_call(0x45eed6, 0x439670, (void *)bbfix_cam_update);
+    if (hc1 && hc2) {
+        g_cam_hook_ok = 1;
+        logf_("camera analogica: stick direito ativo (zona morta %d%%, sens %d%%, curva %d%%, vertical=%d, invY=%d)",
+              cfg.cam_deadzone, cfg.cam_sens, cfg.cam_curve, cfg.cam_vert, cfg.cam_inv_y);
+    } else {
+        logf_("camera analogica: gancho indisponivel nesta versao (orbit=%d aim=%d), mantendo giro digital", hc1, hc2);
+    }
 }
 
 // ---------------------------------------------------------------- controle nos menus 2D do início
@@ -7345,7 +7563,7 @@ static HANDLE WINAPI h_CreateFileA(LPCSTR f, DWORD a, DWORD sh, LPSECURITY_ATTRI
 }
 static int WINAPI h_MessageBoxA(HWND w, LPCSTR t, LPCSTR c, UINT u) { logf_("MessageBoxA('%s', '%s')", c ? c : "", t ? t : ""); return r_MessageBoxA(w, t, c, u); }
 static HWND WINAPI h_FindWindowA(LPCSTR c, LPCSTR t) { HWND r = r_FindWindowA(c, t); logf_("FindWindowA(%s, %s) -> %p", HIWORD(c) ? c : "#", t ? t : "(null)", (void *)r); return r; }
-static void WINAPI h_ExitProcess(UINT c) { logf_("ExitProcess(%u)", c); r_ExitProcess(c); }
+static void WINAPI h_ExitProcess(UINT c) { pad_rumble_stop(); logf_("ExitProcess(%u)", c); r_ExitProcess(c); }
 static LONG CALLBACK veh(EXCEPTION_POINTERS *e) {
     DWORD code = e->ExceptionRecord->ExceptionCode;
     if (code == EXCEPTION_ACCESS_VIOLATION || code == EXCEPTION_ILLEGAL_INSTRUCTION || code == EXCEPTION_INT_DIVIDE_BY_ZERO || code == EXCEPTION_STACK_OVERFLOW || code == EXCEPTION_PRIV_INSTRUCTION) {
@@ -7707,14 +7925,24 @@ static void hook_dinput(void *di) {
 // o que mantém todas as escalas certas, e depois os limites de tela/recorte recebem a largura real:
 // a projeção passa a mostrar mais cenário dos lados em vez de esticar.
 static volatile LONG g_kx;
+static volatile LONG g_base_kx = 4096;
 typedef void (__cdecl *PFN_SetScreen)(int w, int h, int bw, int bh);
 typedef void (__cdecl *PFN_SetClip)(int n, int f, int w, int h);
+typedef void (__cdecl *PFN_SetGeomScreen)(int k);
 static PFN_SetScreen r_SetScreen;
+static PFN_SetGeomScreen r_SetGeomScreen;
+static volatile int g_last_orig_k;
 static int g_ws_on;
 // Modelos 3D presos à tela (ícones do HUD: cenoura, moeda de ouro, claquete; objetos de menus): 0x404d40 posiciona
 // cada um em x * largura / 512. No widescreen isso os empurrava para as bordas, longe dos números 2D, que ficam no
 // 4:3 central. O operando de largura dessa conta passa a ler g_hud_w (= largura 4:3 no widescreen).
 static volatile DWORD g_hud_w = 640;
+static void __cdecl h_SetGeomScreen(int k) {
+    g_last_orig_k = k;
+    int k2 = view_fov_k(k, cfg.fov);
+    g_kx = (LONG)view_frustum_kx((int)g_base_kx, cfg.fov);
+    r_SetGeomScreen(k2);
+}
 static void __cdecl h_SetScreen(int w, int h, int bw, int bh) {
     w &= 0xffff; h &= 0xffff;
     if (cfg.aspect == 2 && w * 3 > h * 4 + 3) {
@@ -7732,34 +7960,49 @@ static void __cdecl h_SetScreen(int w, int h, int bw, int bh) {
         *(WORD *)GA(0x639ed0) = (WORD)((bw * w + w43 / 2) / w43);   // caminho 2D que usa largura/base: mesma escala sx
         ((PFN_SetClip)GA(0x409760))(0, 0x7fff, w, h);
         g_ws_on = 1;
-        g_kx = (LONG)((long long)4096 * w43 / w);
+        g_base_kx = (LONG)((long long)4096 * w43 / w);
+        g_kx = (LONG)view_frustum_kx((int)g_base_kx, cfg.fov);
         g_hud_w = (DWORD)w43;
-        logf_("widescreen: tela %dx%d com escalas de %dx%d (base %dx%d), sx %.3f sy %.3f", w, h, w43, h, bw, bh, *(float *)GA(0x639ef0), *(float *)GA(0x639ef4));
+        logf_("widescreen: tela %dx%d com escalas de %dx%d (base %dx%d), sx %.3f sy %.3f, fov=%d%%", w, h, w43, h, bw, bh, *(float *)GA(0x639ef0), *(float *)GA(0x639ef4), cfg.fov);
     } else {
         r_SetScreen(w, h, bw, bh);
         g_ws_on = 0;
-        g_kx = 4096;
+        g_base_kx = 4096;
+        g_kx = (LONG)view_frustum_kx((int)g_base_kx, cfg.fov);
         g_hud_w = (DWORD)w;
-        logf_("tela %dx%d (base %dx%d)", w, h, bw, bh);
+        logf_("tela %dx%d (base %dx%d), fov=%d%%", w, h, bw, bh, cfg.fov);
     }
 }
 static void patch_dword(DWORD va, DWORD expect, DWORD val, const char *name);
+static void *detour(DWORD va, const BYTE *expect, int n, void *hook, const char *name);
 static void install_widescreen(void) {
-    static const BYTE expect[] = { 0x8b, 0x4c, 0x24, 0x04, 0x8b, 0x44, 0x24, 0x0c };
-    BYTE *site = (BYTE *)GA(0x405ef0);
-    if (!code_eq(0x405ef0, expect, sizeof expect)) { logf_("widescreen: bytes inesperados em 0x405ef0, desligado"); return; }
-    BYTE *tr = VirtualAlloc(NULL, 32, MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READWRITE);
-    if (!tr) return;
-    memcpy(tr, site, 8);
-    tr[8] = 0xE9; *(DWORD *)(tr + 9) = (DWORD)(site + 8) - (DWORD)(tr + 13);
-    r_SetScreen = (PFN_SetScreen)tr;
-    DWORD old; VirtualProtect(site, 5, PAGE_EXECUTE_READWRITE, &old);
-    site[0] = 0xE9; *(DWORD *)(site + 1) = (DWORD)h_SetScreen - (DWORD)(site + 5);
-    VirtualProtect(site, 5, old, &old);
-    FlushInstructionCache(GetCurrentProcess(), site, 5);
-    logf_("widescreen: gancho em 0x405ef0 instalado");
-    patch_dword(0x404dda, GA(0x639ec4), (DWORD)&g_hud_w, "HUD 3D");   // mov ecx, [0x639ec4] -> mov ecx, [g_hud_w]
-    if (*(DWORD *)GA(0x404dda) == (DWORD)&g_hud_w) logf_("HUD 3D: icones alinhados ao 4:3 central");
+    if (!g_host_aob) {
+        static const BYTE expect[] = { 0x8b, 0x4c, 0x24, 0x04, 0x8b, 0x44, 0x24, 0x0c };
+        BYTE *site = (BYTE *)GA(0x405ef0);
+        if (!code_eq(0x405ef0, expect, sizeof expect)) { logf_("widescreen: bytes inesperados em 0x405ef0, desligado"); }
+        else {
+            BYTE *tr = VirtualAlloc(NULL, 32, MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READWRITE);
+            if (tr) {
+                memcpy(tr, site, 8);
+                tr[8] = 0xE9; *(DWORD *)(tr + 9) = (DWORD)(site + 8) - (DWORD)(tr + 13);
+                r_SetScreen = (PFN_SetScreen)tr;
+                DWORD old; VirtualProtect(site, 5, PAGE_EXECUTE_READWRITE, &old);
+                site[0] = 0xE9; *(DWORD *)(site + 1) = (DWORD)h_SetScreen - (DWORD)(site + 5);
+                VirtualProtect(site, 5, old, &old);
+                FlushInstructionCache(GetCurrentProcess(), site, 5);
+                logf_("widescreen: gancho em 0x405ef0 instalado");
+                patch_dword(0x404dda, GA(0x639ec4), (DWORD)&g_hud_w, "HUD 3D");   // mov ecx, [0x639ec4] -> mov ecx, [g_hud_w]
+                if (*(DWORD *)GA(0x404dda) == (DWORD)&g_hud_w) logf_("HUD 3D: icones alinhados ao 4:3 central");
+            }
+        }
+    } else {
+        logf_("widescreen: modo AoB seguro ativo (FOV habilitado; corte de tela widescreen completo desligado)");
+    }
+    static const BYTE fov_expect[] = { 0xdb, 0x44, 0x24, 0x04, 0x8b, 0x4c, 0x24, 0x04 };
+    if (GA(0x4061f0)) {
+        r_SetGeomScreen = (PFN_SetGeomScreen)detour(0x4061f0, fov_expect, sizeof fov_expect, (void *)h_SetGeomScreen, "FOV (SetGeomScreen)");
+        logf_("FOV: %d%%", cfg.fov);
+    }
 }
 
 
@@ -7776,16 +8019,43 @@ static void __cdecl h_SetCut(int a, int b) {
         for (k = 0; k < ns; k++) if (seen[k][0] == a && seen[k][1] == b) { found = 1; break; }
         if (!found && ns < 64) { seen[ns][0] = a; seen[ns][1] = b; ns++; logf_("corte de profundidade da fase: a=%d b=%d", a, b); }
     }
-    if (cfg.draw_dist != 100 && b > 0 && b < 0x7d00 && a >= 0 && a <= 0x7fff) {
-        long long k = cfg.draw_dist;
-        int a2 = (int)(a * k / 100), b2 = (int)(b * k / 100);
-        if (a2 > 0x7fff) a2 = 0x7fff;
-        if (b2 > 0x7fff) b2 = 0x7fff;
+    int a2 = a, b2 = b;
+    if (view_cut_compute(a, b, cfg.draw_dist, cfg.terrain_max_lod, &a2, &b2)) {
         static int last_a = -1, last_b = -1, n;
         if ((a != last_a || b != last_b) && n < 40) { n++; last_a = a; last_b = b; logf_("distancia: corte %d/%d -> %d/%d", a, b, a2, b2); }
-        a = a2; b = b2;
     }
-    r_SetCut(a, b);
+    if (g_host_aob) {
+        if (a2 > 0x7fff) a2 = 0x7fff;
+        if (b2 > 0x7fff) b2 = 0x7fff;
+        r_SetCut(a2, b2);
+        return;
+    }
+    if (a2 > 0x7fff || b2 > 0x7fff) {
+        if (*(int *)GA(0x4d0874) == a2 && *(int *)GA(0x4d0878) == b2) return;
+        int det = *(int *)GA(0x639f98);
+        int ae = a2;
+        if (!cfg.terrain_max_lod && det != 0) {
+            if (det == 1) ae = (b2 - ae) / 2 + ae;
+            else if (det == 2) ae = b2;
+        }
+        *(int *)GA(0x639f5c) = b2;
+        *(int *)GA(0x639f60) = ae;
+        *(int *)GA(0x639f58) = 0;
+        *(int *)GA(0x639f54) = ae;
+        *(float *)GA(0x639f50) = -(float)ae;
+        *(float *)GA(0x639f4c) = -(float)b2;
+        *(int *)GA(0x639f48) = 0;
+        *(float *)GA(0x639f44) = -(float)ae;
+        *(DWORD *)GA(0x639f40) = 0xc3480000u;   // -200.0f
+        *(int *)GA(0x639f2c) = 0;
+        *(int *)GA(0x639f28) = b2;
+        *(int *)GA(0x639f14) = 0;
+        *(float *)GA(0x639f10) = -(float)b2;
+        *(int *)GA(0x4d0878) = b2;
+        *(int *)GA(0x4d0874) = a2;
+        return;
+    }
+    r_SetCut(a2, b2);
 }
 
 // desvio genérico: copia n bytes (instruções inteiras, sem endereços relativos) para um trampolim
@@ -7812,14 +8082,17 @@ static void patch_dword(DWORD va, DWORD expect, DWORD val, const char *name) {  
     FlushInstructionCache(GetCurrentProcess(), p, 4);
 }
 static void install_draw_distance(void) {
-    // buffers do motor 4x maiores: mais cenário visível = mais polígonos por quadro
-    patch_dword(0x459f9e, 0xf4240, 0x3d0900, "buffer de primitivas (tamanho)");
-    patch_dword(0x459fa9, 0xf4240, 0x3d0900, "buffer de primitivas (fim)");
-    patch_dword(0x424f90, 0x111700, 0x445c00, "buffer de vertices GL");
-    if (cfg.draw_dist == 100) return;
+    if (!g_host_aob) {
+        // buffers do motor 4x maiores: mais cenário visível = mais polígonos por quadro
+        patch_dword(0x459f9e, 0xf4240, 0x3d0900, "buffer de primitivas (tamanho)");
+        patch_dword(0x459fa9, 0xf4240, 0x3d0900, "buffer de primitivas (fim)");
+        patch_dword(0x424f90, 0x111700, 0x445c00, "buffer de vertices GL");
+    }
+    if (cfg.draw_dist == 100 && !cfg.terrain_max_lod) return;
     static const BYTE e[] = { 0x8b, 0x4c, 0x24, 0x04, 0xa1, 0x74, 0x08, 0x4d, 0x00 };
     r_SetCut = (PFN_SetCut)detour(0x409840, e, sizeof e, (void *)h_SetCut, "distancia de visao");
-    logf_("distancia de visao: %d%%", cfg.draw_dist);
+    if (cfg.draw_dist == 0) logf_("distancia de visao: maximo (%d), terreno_max_lod=%d", VIEW_FAR_MAX, cfg.terrain_max_lod);
+    else logf_("distancia de visao: %d%%, terreno_max_lod=%d", cfg.draw_dist, cfg.terrain_max_lod);
 }
 
 
@@ -7876,10 +8149,14 @@ static DWORD __cdecl range_decide(const BYTE *o, DWORD dist, DWORD range) {
     // objetos de lógica (categoria 0x10: sem modelo, gatilhos e pontos de passagem) não ganham nada visível com o
     // alcance maior e, ligados de longe, mexem no jogo (o Piu-Piu ia parar num ponto distante): alcance original
     if (o[0x31] == 0x10) return range;
+    if (g_kr <= 0) return 0xffffffffu;
     return (DWORD)(((unsigned long long)range * (DWORD)g_kr) >> 8);
 }
+static DWORD __cdecl lod_dist_adjust(DWORD raw_dist) {
+    return (DWORD)view_lod_dist(raw_dist, g_klod);
+}
 static void install_object_hooks(void) {
-    g_kr = cfg.actor_dist * 256 / 100;
+    g_kr = cfg.actor_dist == 0 ? 0 : cfg.actor_dist * 256 / 100;
     // alcance: 0x45f36b  mov ecx,[esi] / cmp ecx,eax / jbe 0x45f381   (fora: 0x45f371)
     static const BYTE e1[] = { 0x8b, 0x0e, 0x3b, 0xc8, 0x76, 0x10 };
     if (code_eq(0x45f36b, e1, sizeof e1)) {
@@ -7896,7 +8173,8 @@ static void install_object_hooks(void) {
         p += put_jcc(p, 0x86, (void *)GA(0x45f381));                         // jbe dentro
         p += put_jmp(p, (void *)GA(0x45f371));                               // fora
         write_site(0x45f36b, e1, sizeof e1, st, "alcance dos objetos");
-        logf_("alcance dos objetos: %d%%", cfg.actor_dist);
+        if (cfg.actor_dist == 0) logf_("alcance dos objetos: ilimitado (triggers em alcance original)");
+        else logf_("alcance dos objetos: %d%%", cfg.actor_dist);
     } else logf_("alcance dos objetos: bytes inesperados, desligado");
 
     // frustum, bloco 1: 0x45f6db  mov si,[esi] / test si,si   -> volta em 0x45f6e1
@@ -7905,7 +8183,9 @@ static void install_object_hooks(void) {
     static const BYTE f2[] = { 0x66, 0x8b, 0x36, 0x03, 0xd1 };
     // bloco 3: 0x45fa7f  mov ecx,[edi] / add esp,0x30          -> volta em 0x45fa84
     static const BYTE f3[] = { 0x8b, 0x0f, 0x83, 0xc4, 0x30 };
-    if (code_eq(0x45f6db, f1, sizeof f1) && code_eq(0x45f8ea, f2, sizeof f2) && code_eq(0x45fa7f, f3, sizeof f3)) {
+    if (g_host_aob) {
+        /* frustum blocks ficam inalterados no modo AoB seguro */
+    } else if (code_eq(0x45f6db, f1, sizeof f1) && code_eq(0x45f8ea, f2, sizeof f2) && code_eq(0x45fa7f, f3, sizeof f3)) {
         BYTE *st, *p;
         st = stub_mem(64); p = st;
         *p++ = 0x0f; *p++ = 0xbf; *p++ = 0x36;                            // movsx esi, word [esi]
@@ -7932,22 +8212,22 @@ static void install_object_hooks(void) {
 
     // LOD dos modelos: 0x45f3f2 compara a distância (em [esi]) com byte[+0x121]*256 e byte[+0x122]*256 para trocar
     // para os modelos simplificados. A distância é dividida por lod_distance/100 logo antes (histerese incluída).
-    g_klod = cfg.lod_dist * 256 / 100;
+    g_klod = cfg.lod_dist == 0 ? 0 : cfg.lod_dist * 256 / 100;
     static const BYTE l1[] = { 0x33, 0xc0, 0x8a, 0xa3, 0x21, 0x01, 0x00, 0x00 };   // xor eax,eax / mov ah,[ebx+0x121]
     if (cfg.lod_dist == 100) logf_("LOD dos modelos: original");
     else if (code_eq(0x45f3f2, l1, sizeof l1)) {
         BYTE *st = stub_mem(64), *p = st;
         *p++ = 0x51; *p++ = 0x52;                                          // push ecx / push edx
-        *p++ = 0x8b; *p++ = 0x06;                                          // mov eax, [esi]
-        *p++ = 0xb9; *(DWORD *)p = 0x100; p += 4;                          // mov ecx, 256
-        *p++ = 0xf7; *p++ = 0xe1;                                          // mul ecx
-        *p++ = 0xf7; *p++ = 0x35; *(DWORD *)p = (DWORD)&g_klod; p += 4;   // div dword [g_klod]
+        *p++ = 0xff; *p++ = 0x36;                                          // push dword [esi]
+        *p++ = 0xe8; *(DWORD *)p = (DWORD)lod_dist_adjust - (DWORD)(p + 4); p += 4;   // call lod_dist_adjust -> eax
+        *p++ = 0x83; *p++ = 0xc4; *p++ = 0x04;                            // add esp, 4
         *p++ = 0x89; *p++ = 0x06;                                          // mov [esi], eax
         *p++ = 0x5a; *p++ = 0x59;                                          // pop edx / pop ecx
         memcpy(p, (const void *)GA(0x45f3f2), sizeof l1); p += sizeof l1; // instruções originais (do próprio jogo)
         p += put_jmp(p, (void *)GA(0x45f3fa));
         write_site(0x45f3f2, l1, sizeof l1, st, "LOD dos modelos");
-        logf_("LOD dos modelos: %d%%", cfg.lod_dist);
+        if (cfg.lod_dist == 0) logf_("LOD dos modelos: sempre detalhe maximo (sem pop-in)");
+        else logf_("LOD dos modelos: %d%%", cfg.lod_dist);
     } else logf_("LOD dos modelos: bytes inesperados, desligado");
 }
 
@@ -8191,6 +8471,18 @@ static void debug_keys(void) {
     int d8 = (GetAsyncKeyState(VK_F8) & 0x8000) != 0;
     if (d8 && !prev8) { g_sim_pad = (g_sim_pad + 1) % 3; logf_("F8: controle %s", g_sim_pad == 1 ? "DESCONECTADO (simulado)" : g_sim_pad == 2 ? "CONECTADO (simulado)" : "real"); }
     prev8 = d8;
+    static int prev10;
+    int d10 = (GetAsyncKeyState(VK_F10) & 0x8000) != 0;
+    if (d10 && !prev10) {
+        if ((GetAsyncKeyState(VK_SHIFT) & 0x8000) && g_cam_hook_ok) {
+            g_cam_analog_off = !g_cam_analog_off;
+            logf_("Shift+F10: camera analogica %s", g_cam_analog_off ? "DESLIGADA (giro digital)" : "LIGADA (stick direito proporcional)");
+        } else if (g_analog_hook_ok) {
+            g_analog_off = !g_analog_off;
+            logf_("F10: analogico 360 %s", g_analog_off ? "DESLIGADO (8 direcoes 0.18.1)" : "LIGADO (360 graus nativo)");
+        }
+    }
+    prev10 = d10;
     static int prev11;
     int d11 = (GetAsyncKeyState(VK_F11) & 0x8000) != 0;
     if (d11 && !prev11) {
@@ -8208,14 +8500,26 @@ static void debug_keys(void) {
         } else { g_fx_bypass = !g_fx_bypass; logf_("F11: efeitos de imagem e contorno %s", g_fx_bypass ? "DESLIGADOS" : "ligados"); }
     }
     prev11 = d11;
-    static int prev, st;                    // F9 em 4 passos: alcance e LOD separados, para achar qual dos dois causa algo
+    static int prev, st;                    // F9: alcance/LOD original x mod; Shift+F9: presets de FOV ao vivo
     int down = (GetAsyncKeyState(VK_F9) & 0x8000) != 0;
     if (down && !prev) {
-        st = (st + 1) % 4;
-        int orig_r = st == 1 || st == 3, orig_l = st == 2 || st == 3;
-        g_kr = orig_r ? 256 : cfg.actor_dist * 256 / 100;
-        g_klod = orig_l ? 256 : cfg.lod_dist * 256 / 100;
-        logf_("F9 (%d): alcance dos objetos %s, LOD %s", st, orig_r ? "ORIGINAL" : "do mod", orig_l ? "ORIGINAL" : "do mod");
+        if (GetAsyncKeyState(VK_SHIFT) & 0x8000) {
+            static const int presets[] = { 90, 100, 105, 115, 125 };
+            int nxt = presets[0], j;
+            for (j = 0; j < (int)(sizeof presets / sizeof presets[0]); j++) {
+                if (presets[j] > cfg.fov) { nxt = presets[j]; break; }
+            }
+            cfg.fov = nxt;
+            g_kx = (LONG)view_frustum_kx((int)g_base_kx, cfg.fov);
+            if (r_SetGeomScreen && g_last_orig_k > 0) r_SetGeomScreen(view_fov_k(g_last_orig_k, cfg.fov));
+            logf_("Shift+F9: FOV %d%% (g_kx=%ld)", cfg.fov, g_kx);
+        } else {
+            st = (st + 1) % 4;
+            int orig_r = st == 1 || st == 3, orig_l = st == 2 || st == 3;
+            g_kr = orig_r ? 256 : (cfg.actor_dist == 0 ? 0 : cfg.actor_dist * 256 / 100);
+            g_klod = orig_l ? 256 : (cfg.lod_dist == 0 ? 0 : cfg.lod_dist * 256 / 100);
+            logf_("F9 (%d): alcance dos objetos %s, LOD %s", st, orig_r ? "ORIGINAL" : "do mod", orig_l ? "ORIGINAL" : "do mod");
+        }
     }
     prev = down;
 }
@@ -8345,8 +8649,8 @@ static void init(HMODULE self) {
     if (!r_GetProcAddress) r_GetProcAddress = GetProcAddress;
     if (!r_LoadLibraryA) r_LoadLibraryA = LoadLibraryA;
 
-    if (cfg.debug) game_log_install();                 // printf de depuração do jogo -> log
-    if (cfg.unlock_joy)  // jb 0x40f1a0 ("Joystick are not supported in WinNT") -> nops
+    if (!g_host_aob && cfg.debug) game_log_install();                 // printf de depuração do jogo -> log
+    if (!g_host_aob && cfg.unlock_joy)  // jb 0x40f1a0 ("Joystick are not supported in WinNT") -> nops
         patch_bytes(0x40ef48, "\x0f\x82\x52\x02\x00\x00", 6, "\x90\x90\x90\x90\x90\x90");
 
     r_RegQueryValueExA = hook_iat(exe, "ADVAPI32.dll", "RegQueryValueExA", h_RegQueryValueExA);
@@ -8355,29 +8659,35 @@ static void init(HMODULE self) {
     if (!r_RegCloseKey) r_RegCloseKey = RegCloseKey;
     // o jogo abre "..\bin\config.pc" etc. relativo à pasta de trabalho: garante que é a pasta bin
     if (SetCurrentDirectoryA(g_dir)) logf_("pasta de trabalho: %s", g_dir);
-    native_res();
+    if (!g_host_aob) native_res();
     install_widescreen();
     install_draw_distance();
     install_object_hooks();
-    install_node_pool();
-    install_brilho();
-    install_model_fix();
-    hd_load_list();
-    cena_load_index();
-    {   char d[MAX_PATH]; snprintf(d, sizeof d, "%s\\hd", g_dir); DWORD at = GetFileAttributesA(d);
-        g_hud_dir = at != INVALID_FILE_ATTRIBUTES && (at & FILE_ATTRIBUTE_DIRECTORY);
-        if (cfg.hud_hd && g_hud_dir) logf_("HUD HD: pasta hd encontrada (texturas do HUD exportadas para hd\\hud\\fonte)"); }
-    install_pal_hook();
-    install_pad_prompts();
-    install_wide_i();
-    install_text_hook();
-    menu_font_init();
     load_keymap();
-    logf_("config: aspect=%d msaa=%d vsync=%d xinput=%d unlock_dinput_joystick=%d fps=%d", cfg.aspect, cfg.msaa, cfg.vsync, cfg.xinput, cfg.unlock_joy, cfg.fps);
-    rec_init();
-    install_pacer();
-    install_scene_fade();
-    install_tags();
+    if (!g_host_aob) {
+        install_node_pool();
+        install_brilho();
+        install_model_fix();
+        hd_load_list();
+        cena_load_index();
+        {   char d[MAX_PATH]; snprintf(d, sizeof d, "%s\\hd", g_dir); DWORD at = GetFileAttributesA(d);
+            g_hud_dir = at != INVALID_FILE_ATTRIBUTES && (at & FILE_ATTRIBUTE_DIRECTORY);
+            if (cfg.hud_hd && g_hud_dir) logf_("HUD HD: pasta hd encontrada (texturas do HUD exportadas para hd\\hud\\fonte)"); }
+        install_pal_hook();
+        install_pad_prompts();
+        install_wide_i();
+        install_text_hook();
+        menu_font_init();
+        install_analog_pad();
+        logf_("config: aspect=%d msaa=%d vsync=%d xinput=%d analog_stick=%d unlock_dinput_joystick=%d fps=%d", cfg.aspect, cfg.msaa, cfg.vsync, cfg.xinput, cfg.analog_stick, cfg.unlock_joy, cfg.fps);
+        rec_init();
+        install_pacer();
+        install_scene_fade();
+        install_tags();
+    } else {
+        logf_("config (AoB): aspect=%d xinput=%d fov=%d draw_distance=%d object_distance=%d lod_distance=%d",
+              cfg.aspect, cfg.xinput, cfg.fov, cfg.draw_dist, cfg.actor_dist, cfg.lod_dist);
+    }
 }
 
 BOOL WINAPI DllMain(HINSTANCE h, DWORD reason, LPVOID r) {

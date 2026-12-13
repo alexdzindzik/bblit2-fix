@@ -1,5 +1,11 @@
 # Histórico de versões
 
+## 0.19.0
+- **Controle analógico 360° nativo e vibração DualShock via XInput** (`[pad] analog_stick=1`, `analog_deadzone=15`, `analog_curve=135`, `rumble=100`): dentro das fases, o stick esquerdo deixa de emular 8 direções digitais e passa a alimentar o pacote DualShock nativo (`0x73`) em 360° reais, com movimento progressivo (andar/correr) e ajuste fino na mira. Os dois motores de vibração originais do jogo passam a acionar `XInputSetState`. Com `debug=1`, **F10** alterna entre analógico 360° nativo e 8 direções.
+- **Câmera analógica proporcional no stick direito e mira twin-stick em 1ª pessoa** (`[pad] analog_camera=1`, `camera_deadzone=15`, `camera_sensitivity=110`, `camera_curve=140`, `camera_vertical=1`, `invert_camera_y=0`): em 3ª pessoa, o stick direito gira a câmera com velocidade proporcional à inclinação e ajusta a altura vertical; em 1ª pessoa (`R3`), soma o stick direito à mira para controle twin-stick completo. Com `debug=1`, **Shift+F10** alterna câmera analógica x giro digital.
+- **Distância de visão 64k, zero pop-in de terreno/modelos e FOV 3D ajustável** (`[video] draw_distance`, `terrain_max_lod`, `object_distance`, `lod_distance`, `fov`): corrige o filtro que ignorava fases com corte `32000`, amplia o limite até `64000` (`draw_distance=0` ou `50–800%`), mantém a malha detalhada do terreno até o limite (`terrain_max_lod=1`), permite alcance ilimitado para objetos visuais preservando gatilhos (`object_distance=0`) e trava modelos no detalhe máximo (`lod_distance=0`). O campo de visão 3D (`[video] fov`, padrão `100`, faixa `75–140%`) atualiza projeção e recorte lateral em widescreen sem cortar objetos nas bordas (**Shift+F9** testa presets ao vivo com `debug=1`).
+- **Scanner AoB híbrido** (`src/aob.c`): além das tabelas exatas para as versões brasileira e internacional, variantes não catalogadas de `bblit2.exe` podem ativar os módulos compatíveis por assinatura única de bytes em `.text` no modo seguro.
+
 ## 0.18.1
 - **Removidas as sombras de contato** (`[toon] contact_shadows` e `contact_radius`). Vinham desligadas desde a 0.15 e, nos testes, não fizeram diferença. Quem tinha as chaves no ini pode apagá-las; o mod passa a ignorá-las. A luz rebatida continua igual (o raio dela fica fixo em 120, o padrão de antes), e o Shift+F11 do `debug=1` deixou de ter a vista só das sombras.
 

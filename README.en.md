@@ -125,9 +125,11 @@ If you have more than one game disc in drives at the same time, the game uses th
 | `supersampling` | `[video]` | 2 | Internal rendering N× larger (1 = off, up to 4) |
 | `mipmaps` | `[video]` | 1 | Mipmaps on filtered textures |
 | `anisotropy` | `[video]` | 16 | Anisotropic filtering |
-| `draw_distance` | `[video]` | 400 | View distance, % of the original (50–400) |
-| `object_distance` | `[video]` | 200 | Distance at which items and characters appear, % of the original (100–400) |
-| `lod_distance` | `[video]` | 400 | Distance before switching to simplified models, % of the original (100–1000) |
+| `fov` | `[video]` | 100 | 3D field of view, % of the original (75–140; >100 widens view) |
+| `draw_distance` | `[video]` | 400 | View distance, % of the original (50–800, or `0` = max 64000) |
+| `terrain_max_lod` | `[video]` | 1 | 1 = keeps high-detail terrain mesh to full draw distance (no ground pop-in) |
+| `object_distance` | `[video]` | 200 | Distance at which items and characters appear, % of the original (100–1000, or `0` = unlimited, triggers kept original) |
+| `lod_distance` | `[video]` | 400 | Distance before switching to simplified models, % of the original (100–2000, or `0` = always max detail) |
 | `model_matrix_fix` | `[video]` | 1 | Fixes palm trees, breakable rocks and other scaled objects at high resolution; 0 = original |
 | `scene_fade` | `[video]` | 1 | Cutscenes fade out and in over 1 s, like on PS1, and the speech finishes (0 = like the original PC version) |
 | `auto_quality` | `[video]` | 1 | Lowers anti-aliasing if the PC cannot hold 30 fps |
@@ -148,7 +150,17 @@ If you have more than one game disc in drives at the same time, the game uses th
 | `xinput` | `[pad]` | 1 | XInput controller |
 | `invert_camera_stick` | `[pad]` | 1 | Inverts the camera turn on the right stick |
 | `invert_camera_triggers` | `[pad]` | 1 | Inverts the camera turn on LT/RT |
-| `deadzone` | `[pad]` | 30 | Left stick dead zone, % |
+| `analog_stick` | `[pad]` | 1 | Native 360° proportional left analog stick in levels (0 = 8-way) |
+| `analog_deadzone` | `[pad]` | 15 | Radial dead zone for the 360° analog stick, % (0–50) |
+| `analog_curve` | `[pad]` | 135 | Response curve for the 360° analog stick, % (100 = linear, 135 = finer precision) |
+| `rumble` | `[pad]` | 100 | Native PS1 DualShock rumble strength on XInput motors, % (0–100) |
+| `analog_camera` | `[pad]` | 1 | Proportional right-stick camera + twin-stick 1st-person aim (0 = legacy digital) |
+| `camera_deadzone` | `[pad]` | 15 | Right-stick camera dead zone, % (0–50) |
+| `camera_sensitivity` | `[pad]` | 110 | Right-stick camera & aim sensitivity, % (30–250) |
+| `camera_curve` | `[pad]` | 140 | Right-stick camera response curve, % (100–250) |
+| `camera_vertical` | `[pad]` | 1 | 3rd-person vertical camera height adjustment via right stick Y |
+| `invert_camera_y` | `[pad]` | 0 | Inverts vertical axis for camera height & 1st-person aim |
+| `deadzone` | `[pad]` | 30 | Left stick dead zone for menus/8-way fallback, % |
 | `language` | `[game]` | -1 | -1 = from the registry, if the disc has its speech; otherwise from the disc. 0 = English … 5 = Portuguese |
 | `center_menus` | `[game]` | 1 | Centers the "name ... value" menus (Options > Sound etc.); 0 = original position |
 | `enabled` | `[postfx]` | 1 | Image effects on (0 turns them all off) |
@@ -166,7 +178,7 @@ If you have more than one game disc in drives at the same time, the game uses th
 
 **F12** saves a lossless screenshot at the monitor's resolution in `bin\capturas\`.
 
-With `debug=1` in `[fix]`, a few keys help compare: **F9** cycles the object distance and LOD between the mod's and the original, **F11** turns the image effects and the outline on and off, **F3** turns off the in-between frames (back to the game's 30), and **F8** fakes a controller being disconnected/connected.
+With `debug=1` in `[fix]`, a few keys help compare: **F9** cycles the object distance and LOD between the mod's and the original, **Shift+F9** cycles live FOV presets, **F10** toggles the native 360° analog stick, **Shift+F10** toggles the proportional right-stick camera, **F11** turns the image effects and the outline on and off, **F3** turns off the in-between frames (back to the game's 30), and **F8** fakes a controller being disconnected/connected.
 
 ## Optional packs (Brazilian version)
 
