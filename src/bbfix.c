@@ -49,9 +49,10 @@
 #include "aob.h"
 #include "worldspace.h"
 #include "lighting.h"
+#include "overlay.h"
 
 #ifndef FIX_VERSION
-#define FIX_VERSION "0.20.0"
+#define FIX_VERSION "0.21.0"
 #endif
 
 // ---------------------------------------------------------------- versões do bblit2.exe
@@ -77,6 +78,23 @@ static int g_scene_rec;   // [fix] scene_rec=1: diagnóstico das cenas (quadros 
 static int g_scene_fade = 1;   // [video] scene_fade=1: cenas fecham e abrem em 1 s, como no PS1, e a fala termina
 // pós-processamento [postfx]: valores em %
 static struct { int on, bloom, threshold, sharpen, saturation, contrast, vignette, brightness; } fx = { 1, 25, 70, 40, 110, 105, 20, 100 };
+
+static OV_STATE g_ov;
+static OV_VALUES g_ov_val;
+static int g_ov_init_done;
+static HGLRC g_ov_font_rc;
+static int g_ov_font_ok;
+static WORD g_ov_pad_b;
+static short g_ov_pad_lx, g_ov_pad_ly;
+static BYTE g_ov_pad_lt, g_ov_pad_rt;
+static int g_ov_pad_valid;
+static void ov_frame(void);
+static void ov_font_reset(HGLRC rc, int del_tex) {
+    if (!rc || rc != g_ov_font_rc) return;
+    if (del_tex && g_ov_font_ok) { GLuint t = GLN_OVERLAY_BASE; glDeleteTextures(1, &t); }
+    g_ov_font_ok = 0;
+    g_ov_font_rc = NULL;
+}
 
 static char g_dir[MAX_PATH];
 static FILE *g_log;
@@ -1242,7 +1260,7 @@ static void fx_run(void) {
         fx_quad();
         src = g_fx_tex[FX_HALF]; sw = g_winw; sh = g_winh;
     }
-    int on = !g_fx_bypass;
+    int on = fx.on && !g_fx_bypass;
     if (fx.bloom > 0 && on && !g_fx_bloom_scene) fx_bloom(src, sw, sh);   // quadro sem a limpeza do HUD: tudo
     int hud = g_hud_cov && on;
     frame_flags_reset();
@@ -1277,7 +1295,7 @@ static void va_free(void);
 static void va_forget(void);
 // libera os objetos do FBO (precisa do contexto dono atual)
 static void fbo_free(void) {
-    toon_free(); va_free();
+    toon_free(); va_free(); ov_font_reset(g_fbo_rc, wglGetCurrentContext() == g_fbo_rc);
     if (!g_fbo && !g_res && !g_fx_ok) return;
     x_BindFramebuffer(GL_FRAMEBUFFER_EXT, 0);
     del_fbo(&g_fbo, g_rb, 2);
@@ -1777,8 +1795,8 @@ static int swap_skip(void) {
     return skip;
 }
 static void toon_live(void);
-static BOOL WINAPI h_wglSwapBuffers(HDC dc) { g_swap_dc = dc; g_swap_gdi = 0; if (swap_skip()) return TRUE; g_where = "volume"; toon_live(); g_where = "contorno e luz"; toon_frame(0); g_where = "pos-processamento"; fbo_present(); fade_frame(); g_where = "captura"; shot_check(); g_where = "troca"; BOOL r = r_wglSwapBuffers(dc); fbo_rebind(); after_swap(); g_where = "jogo"; return r; }
-static BOOL WINAPI h_SwapBuffersGdi(HDC dc) { g_swap_dc = dc; g_swap_gdi = 1; if (swap_skip()) return TRUE; g_where = "volume"; toon_live(); g_where = "contorno e luz"; toon_frame(0); g_where = "pos-processamento"; fbo_present(); fade_frame(); g_where = "captura"; shot_check(); g_where = "troca"; BOOL r = r_SwapBuffersGdi(dc); fbo_rebind(); after_swap(); g_where = "jogo"; return r; }
+static BOOL WINAPI h_wglSwapBuffers(HDC dc) { g_swap_dc = dc; g_swap_gdi = 0; if (swap_skip()) return TRUE; g_where = "volume"; toon_live(); g_where = "contorno e luz"; toon_frame(0); g_where = "pos-processamento"; fbo_present(); fade_frame(); ov_frame(); g_where = "captura"; shot_check(); g_where = "troca"; BOOL r = r_wglSwapBuffers(dc); fbo_rebind(); after_swap(); g_where = "jogo"; return r; }
+static BOOL WINAPI h_SwapBuffersGdi(HDC dc) { g_swap_dc = dc; g_swap_gdi = 1; if (swap_skip()) return TRUE; g_where = "volume"; toon_live(); g_where = "contorno e luz"; toon_frame(0); g_where = "pos-processamento"; fbo_present(); fade_frame(); ov_frame(); g_where = "captura"; shot_check(); g_where = "troca"; BOOL r = r_SwapBuffersGdi(dc); fbo_rebind(); after_swap(); g_where = "jogo"; return r; }
 
 // ----- MSAA: escolhe um formato multisample via WGL_ARB_pixel_format com um contexto temporário
 #define WGL_DRAW_TO_WINDOW_ARB 0x2001
@@ -1878,6 +1896,7 @@ static BOOL WINAPI h_wglDeleteContext(HGLRC rc) {
     if (rc && rc == g_light_prog_rc) g_light_prog_rc = NULL;
     if (rc && rc == g_va_prog_rc) g_va_prog_rc = NULL;
     if (rc && rc == g_dbg_rc) g_dbg_rc = NULL;
+    ov_font_reset(rc, wglGetCurrentContext() == rc);
     if (rc && rc == g_fbo_rc) { toon_forget(); va_forget(); vas_init(&g_vas); }
     if (rc && rc == g_fbo_rc) {
         if (wglGetCurrentContext() == rc) fbo_free();
@@ -4175,7 +4194,7 @@ static void light_keys(void) {
     static int prev7;
     int d7 = (GetAsyncKeyState(VK_F7) & 0x8000) != 0;
     int fire = d7 && !prev7; prev7 = d7;
-    if (!fire || !cfg.light_on) return;
+    if (!fire || !cfg.light_on || ov_blocks_game_input(&g_ov, GetTickCount())) return;
     DWORD pid = 0; HWND fg = GetForegroundWindow();
     if (fg) GetWindowThreadProcessId(fg, &pid);
     if (pid != GetCurrentProcessId()) return;
@@ -4683,10 +4702,11 @@ static int toon_vol_on(void) {
 static int toon_shade_prepare(int interp) {
     static LONGLONG keep_t; static int keep_ok, keep_n;   // última preparação sem interpolação (mesmo tick: mesmas cores)
     g_tv_dirty = 0;
-    static int keep_dbg, keep_lt, keep_az, keep_el;
+    static int keep_dbg, keep_lt, keep_az, keep_el, keep_vol, keep_rim;
     int lt_on = light_active();
     if (!interp && keep_ok && keep_t == g_show_t && keep_dbg == g_toon_dbg && keep_lt == lt_on &&
-        keep_az == cfg.light_sun_azim && keep_el == cfg.light_sun_elev && toon_vol_on() && g_rec_ok)
+        keep_az == cfg.light_sun_azim && keep_el == cfg.light_sun_elev &&
+        keep_vol == cfg.toon_volume && keep_rim == cfg.toon_rim && toon_vol_on() && g_rec_ok)
         return g_toon_shaded = keep_n;
     keep_ok = 0; g_toon_shaded = 0;
     if (g_toon_colok && g_toon_colok_n) memset(g_toon_colok, 0, (size_t)g_toon_colok_n);
@@ -4744,7 +4764,7 @@ static int toon_shade_prepare(int interp) {
         }
     }
     g_toon_colok_n = g_show.n;
-    if (!interp) { keep_ok = 1; keep_t = g_show_t; keep_n = g_toon_shaded; keep_dbg = g_toon_dbg; keep_lt = lt_on; keep_az = cfg.light_sun_azim; keep_el = cfg.light_sun_elev; }
+    if (!interp) { keep_ok = 1; keep_t = g_show_t; keep_n = g_toon_shaded; keep_dbg = g_toon_dbg; keep_lt = lt_on; keep_az = cfg.light_sun_azim; keep_el = cfg.light_sun_elev; keep_vol = cfg.toon_volume; keep_rim = cfg.toon_rim; }
     if (cfg.debug) {
         static int nf; static double acc; LARGE_INTEGER t1, f; QueryPerformanceCounter(&t1); QueryPerformanceFrequency(&f);
         acc += (double)(t1.QuadPart - t0.QuadPart) * 1000.0 / (double)f.QuadPart;
@@ -4771,7 +4791,7 @@ static void toon_live(void) {
 static int g_extra_off;   // debug: F3 desliga os quadros extras
 static void present_extra(void) {
     g_where = "contorno e luz (extra)"; toon_frame(g_toon_interp);
-    g_where = "pos-processamento (extra)"; fbo_present(); fade_frame();
+    g_where = "pos-processamento (extra)"; fbo_present(); fade_frame(); ov_frame();
     if (g_shot_r) { g_shot_r = 0; shot_save("_r"); }
     else shot_check();
     if (g_swap_gdi) r_SwapBuffersGdi(g_swap_dc); else r_wglSwapBuffers(g_swap_dc);
@@ -6443,7 +6463,7 @@ static void poll_pad(void) {
     if (now - last_tick < 4) return;  // GetKeyboardState pode ser chamado várias vezes por quadro
     last_tick = now;
     memset(g_padkeys, 0, sizeof g_padkeys); memset(g_paddik, 0, sizeof g_paddik);
-    if (!x_GetState || !cfg.xinput) { g_pad_port = -1; g_pad_lx = g_pad_ly = g_pad_rx = g_pad_ry = 0; pad_rumble_stop(); return; }
+    if (!x_GetState || !cfg.xinput) { g_pad_port = -1; g_pad_lx = g_pad_ly = g_pad_rx = g_pad_ry = 0; g_ov_pad_valid = 0; g_ov_pad_b = 0; pad_rumble_stop(); return; }
     XSTATE st; int got = -1;
     for (DWORD i = 0; i < 4 && got < 0; i++) if (x_GetState(i, &st) == 0) got = (int)i;
     if (g_sim_pad == 1) got = -1;                   // debug F8: finge que o controle foi desconectado
@@ -6451,12 +6471,19 @@ static void poll_pad(void) {
     if (shown != (have_pad == 1)) { have_pad = shown; g_pad_on = have_pad; logf_(have_pad ? "controle XInput conectado (porta %d)" : "controle XInput desconectado", got); }
     g_pad_port = got;
     (void)last_ok_log;
-    if (got < 0 || !game_has_focus()) { g_pad_lx = g_pad_ly = g_pad_rx = g_pad_ry = 0; pad_rumble_stop(); return; }
+    if (got < 0 || !game_has_focus()) { g_pad_lx = g_pad_ly = g_pad_rx = g_pad_ry = 0; g_ov_pad_valid = 0; g_ov_pad_b = 0; pad_rumble_stop(); return; }
     XPAD *p = &st.Gamepad;
-    g_pad_lx = p->sThumbLX; g_pad_ly = p->sThumbLY;
-    g_pad_rx = p->sThumbRX; g_pad_ry = p->sThumbRY;
     WORD b = p->wButtons;
     if (cfg.swap_ab) { WORD a = b & XB_A, bb = b & XB_B; b &= ~(XB_A | XB_B); if (a) b |= XB_B; if (bb) b |= XB_A; }
+    g_ov_pad_b = b; g_ov_pad_lx = p->sThumbLX; g_ov_pad_ly = p->sThumbLY;
+    g_ov_pad_lt = p->bLeftTrigger; g_ov_pad_rt = p->bRightTrigger; g_ov_pad_valid = 1;
+    if (g_gl_on && (ov_blocks_game_input(&g_ov, now) || (b & (XB_BACK | XB_START)) == (XB_BACK | XB_START))) {
+        g_pad_lx = g_pad_ly = g_pad_rx = g_pad_ry = 0;
+        pad_rumble_stop();
+        return;
+    }
+    g_pad_lx = p->sThumbLX; g_pad_ly = p->sThumbLY;
+    g_pad_rx = p->sThumbRX; g_pad_ry = p->sThumbRY;
     int native_in_game = g_analog_hook_ok && cfg.analog_stick && !g_analog_off && (now - g_analog_tick < 250);
     int dz = 32767 * cfg.deadzone / 100;
     double lx = p->sThumbLX, ly = p->sThumbLY, mag = sqrt(lx * lx + ly * ly);
@@ -6518,10 +6545,12 @@ static PFN_GAKS r_GetAsyncKeyState;
 
 static BOOL WINAPI h_GetKeyboardState(PBYTE keys) {
     BOOL r = r_GetKeyboardState(keys);
+    if (r && g_gl_on && ov_blocks_game_input(&g_ov, GetTickCount())) { poll_pad(); memset(keys, 0, 256); return r; }
     if (r && cfg.xinput) { poll_pad(); for (int i = 0; i < 256; i++) keys[i] |= g_padkeys[i]; }
     return r;
 }
 static SHORT WINAPI h_GetAsyncKeyState(int vk) {
+    if (g_gl_on && ov_blocks_game_input(&g_ov, GetTickCount())) { poll_pad(); return 0; }
     SHORT r = r_GetAsyncKeyState(vk);
     if (cfg.xinput && vk >= 0 && vk < 256) { poll_pad(); if (g_padkeys[vk]) r |= (SHORT)0x8000; }
     return r;
@@ -6548,7 +6577,7 @@ static void __cdecl bbfix_pad_poll(void) {
     ((void (__cdecl *)(void))GA(0x40e750))();
     poll_pad();
     g_analog_tick = GetTickCount();
-    if (cfg.xinput && cfg.analog_stick && !g_analog_off && g_pad_on && g_pad_port >= 0 && game_has_focus()) {
+    if (cfg.xinput && cfg.analog_stick && !g_analog_off && g_pad_on && g_pad_port >= 0 && game_has_focus() && !ov_blocks_game_input(&g_ov, GetTickCount())) {
         BYTE *buf1 = *(BYTE *volatile *)GA(0x4d0d9c);
         if (buf1) {
             buf1[0] = 0x00;
@@ -6558,12 +6587,17 @@ static void __cdecl bbfix_pad_poll(void) {
             buf1[6] = pad_analog_ps1_byte(g_pad_lx, 0);
             buf1[7] = pad_analog_ps1_byte(g_pad_ly, 1);
         }
+    } else if (g_gl_on && ov_blocks_game_input(&g_ov, GetTickCount())) {
+        BYTE *buf1 = *(BYTE *volatile *)GA(0x4d0d9c);
+        if (buf1) {
+            buf1[4] = 0x7f; buf1[5] = 0x7f; buf1[6] = 0x7f; buf1[7] = 0x7f;
+        }
     }
 }
 
 static void __cdecl bbfix_analog_decode(const BYTE *pad_buf, WORD *out_pad, unsigned player, unsigned stick_off) {
     if (player == 0 && stick_off == 6 && cfg.xinput && cfg.analog_stick && !g_analog_off &&
-        g_pad_on && g_pad_port >= 0 && game_has_focus()) {
+        g_pad_on && g_pad_port >= 0 && game_has_focus() && !ov_blocks_game_input(&g_ov, GetTickCount())) {
         signed char sx = 0, sy = 0;
         unsigned short dir_mask = 0;
         pad_analog_stick(g_pad_lx, g_pad_ly, cfg.analog_deadzone, cfg.analog_curve, &sx, &sy, &dir_mask);
@@ -6607,7 +6641,7 @@ static void __cdecl bbfix_pad_rumble(unsigned player) {
 static void __cdecl bbfix_cam_orbit(BYTE *actor, int *cam) {
     if (actor && cam && ((~*(DWORD *)(actor + 0xc) >> 10) & 1) == 0 &&
         cfg.xinput && cfg.cam_stick && cfg.cam_analog && !g_cam_analog_off &&
-        g_pad_on && g_pad_port >= 0 && game_has_focus()) {
+        g_pad_on && g_pad_port >= 0 && game_has_focus() && !ov_blocks_game_input(&g_ov, GetTickCount())) {
         if ((cam[0x38] & 0x200) != 0) {
             BYTE *pad_base = *(BYTE *volatile *)GA(0x639f70);
             WORD u4 = pad_base ? *(WORD *)(pad_base + 8) : 0;
@@ -6631,7 +6665,7 @@ static void __cdecl bbfix_cam_orbit(BYTE *actor, int *cam) {
 static void __cdecl bbfix_cam_update(BYTE *actor) {
     if (actor && ((~*(DWORD *)(actor + 0xc) >> 10) & 1) == 0 &&
         cfg.xinput && cfg.cam_stick && cfg.cam_analog && !g_cam_analog_off &&
-        g_pad_on && g_pad_port >= 0 && game_has_focus()) {
+        g_pad_on && g_pad_port >= 0 && game_has_focus() && !ov_blocks_game_input(&g_ov, GetTickCount())) {
         BYTE *pad_base = *(BYTE *volatile *)GA(0x639f70);
         if (pad_base) {
             signed char osx = (signed char)pad_base[0x14], osy = (signed char)pad_base[0x15];
@@ -8359,6 +8393,11 @@ static void patch_vtbl(void **vtbl, int idx, void *hook, void **orig) {
 static int vk_down(int vk) { return (GetAsyncKeyState(vk) & 0x8000) != 0; }
 static HRESULT WINAPI h_DID_GetDeviceState(void *self, DWORD cb, void *data) {
     HRESULT r = r_DID_GetDeviceState(self, cb, data);
+    if (self == g_kbd && cb == 256 && data && g_gl_on && ov_blocks_game_input(&g_ov, GetTickCount())) {
+        poll_pad();
+        memset(data, 0, 256);
+        return 0;
+    }
     if (self == g_kbd && cb == 256 && data && cfg.debug && SUCCEEDED(r) && g_hwnd && GetForegroundWindow() == g_hwnd)
         kbd_merge(data, vk_down);                   // debug: teclas que o Windows vê (Esc, Enter, setas), para testar de longe
     if (self == g_kbd && cb == 256 && data && cfg.xinput) {
@@ -8912,8 +8951,493 @@ static void install_wide_i(void) {
     else logf_("I largo: tabela de avanco inesperada, mantida");
 }
 
+// ---------------------------------------------------------------- menu overlay ao vivo (Select+Start / Insert / F1)
+static void ov_pull_cfg(OV_VALUES *v) {
+    v->val[OV_LIGHT_ON]         = (cfg.light_on && !g_light_off) ? 1 : 0;
+    v->val[OV_LIGHT_AZIM]       = cfg.light_sun_azim;
+    v->val[OV_LIGHT_ELEV]       = cfg.light_sun_elev;
+    v->val[OV_LIGHT_SUN_STR]    = cfg.light_sun_str;
+    v->val[OV_LIGHT_SHADOWS]    = cfg.light_shadows;
+    v->val[OV_LIGHT_SM_RADIUS]  = cfg.light_sm_radius;
+    v->val[OV_LIGHT_SCENERY_SH] = cfg.light_scenery_sh ? 1 : 0;
+    v->val[OV_LIGHT_EMIS]       = cfg.light_emis;
+    v->val[OV_LIGHT_WATER]      = cfg.light_water;
+    v->val[OV_LIGHT_GOLD]       = cfg.light_gold;
+    v->val[OV_LIGHT_SPEC]       = cfg.light_spec;
+    v->val[OV_LIGHT_FOG]        = cfg.light_fog;
+    v->val[OV_LIGHT_FOG_START]  = cfg.light_fog_start;
+    v->val[OV_LIGHT_FOG_END]    = cfg.light_fog_end;
+
+    v->val[OV_FOV]              = cfg.fov;
+    v->val[OV_TOON_OUTLINE]     = cfg.toon_outline ? 1 : 0;
+    v->val[OV_TOON_WIDTH]       = cfg.toon_width;
+    v->val[OV_TOON_STRENGTH]    = cfg.toon_strength;
+    v->val[OV_TOON_VOLUME]      = cfg.toon_volume;
+    v->val[OV_TOON_RIM]         = cfg.toon_rim;
+    v->val[OV_TOON_BOUNCE]      = cfg.toon_bounce;
+    v->val[OV_FX_ON]            = fx.on ? 1 : 0;
+    v->val[OV_FX_BLOOM]         = fx.bloom;
+    v->val[OV_FX_SHARPEN]       = fx.sharpen;
+    v->val[OV_FX_SATURATION]    = fx.saturation;
+    v->val[OV_FX_CONTRAST]      = fx.contrast;
+    v->val[OV_FX_BRIGHTNESS]    = fx.brightness;
+    v->val[OV_FX_VIGNETTE]      = fx.vignette;
+
+    v->val[OV_PAD_ANALOG]       = cfg.analog_stick ? 1 : 0;
+    v->val[OV_PAD_DEADZONE]     = cfg.analog_deadzone;
+    v->val[OV_PAD_CURVE]        = cfg.analog_curve;
+    v->val[OV_PAD_RUMBLE]       = cfg.rumble;
+    v->val[OV_CAM_ANALOG]       = cfg.cam_analog ? 1 : 0;
+    v->val[OV_CAM_SENS]         = cfg.cam_sens;
+    v->val[OV_CAM_DEADZONE]     = cfg.cam_deadzone;
+    v->val[OV_CAM_CURVE]        = cfg.cam_curve;
+    v->val[OV_CAM_VERT]         = cfg.cam_vert ? 1 : 0;
+    v->val[OV_CAM_INV_Y]        = cfg.cam_inv_y ? 1 : 0;
+    v->val[OV_CAM_INV_STICK]    = cfg.inv_stick ? 1 : 0;
+    v->val[OV_CAM_INV_TRIG]     = cfg.inv_trig ? 1 : 0;
+    ov_clamp_values(v);
+}
+
+static void ov_push_cfg(const OV_VALUES *v) {
+    int want_light = v->val[OV_LIGHT_ON] ? 1 : 0;
+    if (want_light && !g_light_ok && g_fbo_ok && g_toon_ok && g_fbo_rc == wglGetCurrentContext()) {
+        cfg.light_on = 1;
+        light_setup(g_fbo_rc, g_fbo_w, g_fbo_h);
+    }
+    if (g_light_ok) {
+        cfg.light_on = 1;
+        g_light_off = !want_light;
+    } else {
+        cfg.light_on = want_light;
+    }
+    cfg.light_sun_azim   = v->val[OV_LIGHT_AZIM];
+    cfg.light_sun_elev   = v->val[OV_LIGHT_ELEV];
+    cfg.light_sun_str    = v->val[OV_LIGHT_SUN_STR];
+    cfg.light_shadows    = v->val[OV_LIGHT_SHADOWS];
+    cfg.light_sm_radius  = v->val[OV_LIGHT_SM_RADIUS];
+    cfg.light_scenery_sh = v->val[OV_LIGHT_SCENERY_SH] ? 1 : 0;
+    cfg.light_emis       = v->val[OV_LIGHT_EMIS];
+    cfg.light_water      = v->val[OV_LIGHT_WATER];
+    cfg.light_gold       = v->val[OV_LIGHT_GOLD];
+    cfg.light_spec       = v->val[OV_LIGHT_SPEC];
+    cfg.light_fog        = v->val[OV_LIGHT_FOG];
+    cfg.light_fog_start  = v->val[OV_LIGHT_FOG_START];
+    cfg.light_fog_end    = v->val[OV_LIGHT_FOG_END];
+
+    if (cfg.fov != v->val[OV_FOV]) {
+        cfg.fov = v->val[OV_FOV];
+        g_kx = (LONG)view_frustum_kx((int)g_base_kx, cfg.fov);
+        if (r_SetGeomScreen && g_last_orig_k > 0) r_SetGeomScreen(view_fov_k(g_last_orig_k, cfg.fov));
+    }
+    cfg.toon_outline  = v->val[OV_TOON_OUTLINE] ? 1 : 0;
+    cfg.toon_width    = v->val[OV_TOON_WIDTH];
+    cfg.toon_strength = v->val[OV_TOON_STRENGTH];
+    cfg.toon_volume   = v->val[OV_TOON_VOLUME];
+    cfg.toon_rim      = v->val[OV_TOON_RIM];
+    cfg.toon_bounce   = v->val[OV_TOON_BOUNCE];
+
+    int want_fx = v->val[OV_FX_ON] ? 1 : 0;
+    if (want_fx && !g_fx_ok && g_fbo_ok && g_fbo_rc == wglGetCurrentContext()) {
+        fx.on = 1;
+        fx_setup(g_fbo_rc, g_fbo_w, g_fbo_h, g_S);
+    }
+    fx.on         = want_fx;
+    fx.bloom      = v->val[OV_FX_BLOOM];
+    fx.sharpen    = v->val[OV_FX_SHARPEN];
+    fx.saturation = v->val[OV_FX_SATURATION];
+    fx.contrast   = v->val[OV_FX_CONTRAST];
+    fx.brightness = v->val[OV_FX_BRIGHTNESS];
+    fx.vignette   = v->val[OV_FX_VIGNETTE];
+
+    cfg.analog_stick    = v->val[OV_PAD_ANALOG] ? 1 : 0;
+    cfg.analog_deadzone = v->val[OV_PAD_DEADZONE];
+    cfg.analog_curve    = v->val[OV_PAD_CURVE];
+    cfg.rumble          = v->val[OV_PAD_RUMBLE];
+    if (cfg.rumble <= 0) pad_rumble_stop();
+    cfg.cam_analog      = v->val[OV_CAM_ANALOG] ? 1 : 0;
+    cfg.cam_sens        = v->val[OV_CAM_SENS];
+    cfg.cam_deadzone    = v->val[OV_CAM_DEADZONE];
+    cfg.cam_curve       = v->val[OV_CAM_CURVE];
+    cfg.cam_vert        = v->val[OV_CAM_VERT] ? 1 : 0;
+    cfg.cam_inv_y       = v->val[OV_CAM_INV_Y] ? 1 : 0;
+    cfg.inv_stick       = v->val[OV_CAM_INV_STICK] ? 1 : 0;
+    cfg.inv_trig        = v->val[OV_CAM_INV_TRIG] ? 1 : 0;
+}
+
+static void ov_save_ini(const OV_VALUES *v, DWORD now) {
+    char path[MAX_PATH];
+    snprintf(path, sizeof path, "%s\\bblit2fix.ini", g_dir);
+    int n = 0, ok = 1;
+    const OV_ITEM *all = ov_all_items(&n);
+    for (int i = 0; i < n; i++) {
+        char num[32];
+        snprintf(num, sizeof num, "%d", v->val[all[i].id]);
+        if (!WritePrivateProfileStringA(all[i].ini_sec, all[i].ini_key, num, path)) ok = 0;
+    }
+    if (ok) {
+        logf_("overlay: configuracoes salvas em bblit2fix.ini (%d chaves)", n);
+        ov_set_toast(&g_ov, "Salvo em bblit2fix.ini!", 1, now);
+    } else {
+        logf_("overlay: erro ao salvar bblit2fix.ini");
+        ov_set_toast(&g_ov, "Erro ao salvar bblit2fix.ini", 0, now);
+    }
+}
+
+static float g_ov_adv[96], g_ov_line_h = 26.0f;
+enum { OV_TEX_W = 512, OV_TEX_H = 256, OV_CELL_W = 32, OV_CELL_H = 42 };
+
+static int ov_font_ensure(HGLRC rc) {
+    if (g_ov_font_ok && g_ov_font_rc == rc) return 1;
+    g_ov_font_ok = 0; g_ov_font_rc = rc;
+    BITMAPINFO bi; memset(&bi, 0, sizeof bi);
+    bi.bmiHeader.biSize = sizeof bi.bmiHeader;
+    bi.bmiHeader.biWidth = OV_TEX_W;
+    bi.bmiHeader.biHeight = -OV_TEX_H;
+    bi.bmiHeader.biPlanes = 1;
+    bi.bmiHeader.biBitCount = 32;
+    bi.bmiHeader.biCompression = BI_RGB;
+    void *bits = NULL;
+    HDC sdc = GetDC(NULL);
+    HDC mdc = sdc ? CreateCompatibleDC(sdc) : NULL;
+    HBITMAP bm = mdc ? CreateDIBSection(mdc, &bi, DIB_RGB_COLORS, &bits, NULL, 0) : NULL;
+    if (sdc) ReleaseDC(NULL, sdc);
+    if (!mdc || !bm || !bits) {
+        if (bm) DeleteObject(bm);
+        if (mdc) DeleteDC(mdc);
+        return 0;
+    }
+    HGDIOBJ obm = SelectObject(mdc, bm);
+    HFONT fnt = CreateFontA(-22, 0, 0, 0, FW_SEMIBOLD, 0, 0, 0, ANSI_CHARSET,
+                            OUT_TT_PRECIS, CLIP_DEFAULT_PRECIS, ANTIALIASED_QUALITY,
+                            DEFAULT_PITCH | FF_SWISS, "Segoe UI");
+    if (!fnt) fnt = CreateFontA(-22, 0, 0, 0, FW_SEMIBOLD, 0, 0, 0, ANSI_CHARSET,
+                                OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, ANTIALIASED_QUALITY,
+                                DEFAULT_PITCH | FF_SWISS, "Arial");
+    HGDIOBJ ofnt = fnt ? SelectObject(mdc, fnt) : NULL;
+    memset(bits, 0, OV_TEX_W * OV_TEX_H * 4);
+    SetTextColor(mdc, RGB(255, 255, 255));
+    SetBkColor(mdc, RGB(0, 0, 0));
+    SetBkMode(mdc, OPAQUE);
+    TEXTMETRICA tm; memset(&tm, 0, sizeof tm);
+    if (GetTextMetricsA(mdc, &tm) && tm.tmHeight > 0 && tm.tmHeight <= OV_CELL_H - 2)
+        g_ov_line_h = (float)tm.tmHeight;
+    for (int i = 0; i < 95; i++) {
+        char ch = (char)(32 + i);
+        int gx = (i % 16) * OV_CELL_W;
+        int gy = (i / 16) * OV_CELL_H;
+        SIZE sz = { 10, (LONG)g_ov_line_h };
+        GetTextExtentPoint32A(mdc, &ch, 1, &sz);
+        if (sz.cx < 4) sz.cx = 4;
+        if (sz.cx > OV_CELL_W - 2) sz.cx = OV_CELL_W - 2;
+        g_ov_adv[i] = (float)sz.cx;
+        TextOutA(mdc, gx + 1, gy + 1, &ch, 1);
+    }
+    DWORD *px = (DWORD *)bits;
+    for (int k = 0; k < OV_TEX_W * OV_TEX_H; k++) {
+        DWORD c = px[k];
+        unsigned r = (c >> 16) & 0xffu, g = (c >> 8) & 0xffu, b = c & 0xffu;
+        unsigned a = r > g ? (r > b ? r : b) : (g > b ? g : b);
+        px[k] = (a << 24) | 0x00FFFFFFu;
+    }
+    GLint oldtex = 0;
+    glGetIntegerv(GL_TEXTURE_BINDING_2D, &oldtex);
+    glBindTexture(GL_TEXTURE_2D, GLN_OVERLAY_BASE);
+    glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
+    glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE_);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE_);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, OV_TEX_W, OV_TEX_H, 0, GL_RGBA, GL_UNSIGNED_BYTE, bits);
+    glBindTexture(GL_TEXTURE_2D, (GLuint)oldtex);
+    if (ofnt) SelectObject(mdc, ofnt);
+    if (fnt) DeleteObject(fnt);
+    SelectObject(mdc, obm);
+    DeleteObject(bm);
+    DeleteDC(mdc);
+    g_ov_font_ok = 1;
+    return 1;
+}
+
+static void ov_rect(float x, float y, float w, float h, float r, float g, float b, float a) {
+    glDisable(GL_TEXTURE_2D);
+    glColor4f(r, g, b, a);
+    glBegin(GL_QUADS);
+    glVertex2f(x, y); glVertex2f(x + w, y); glVertex2f(x + w, y + h); glVertex2f(x, y + h);
+    glEnd();
+}
+
+static void ov_border(float x, float y, float w, float h, float t, float r, float g, float b, float a) {
+    ov_rect(x, y, w, t, r, g, b, a);
+    ov_rect(x, y + h - t, w, t, r, g, b, a);
+    ov_rect(x, y + t, t, h - 2.0f * t, r, g, b, a);
+    ov_rect(x + w - t, y + t, t, h - 2.0f * t, r, g, b, a);
+}
+
+static float ov_text_width(const char *s, float sc) {
+    float w = 0.0f;
+    for (; s && *s; s++) {
+        int idx = (unsigned char)*s - 32;
+        if (idx < 0 || idx >= 95) idx = 0;
+        w += g_ov_adv[idx] * sc;
+    }
+    return w;
+}
+
+static void ov_text(float x, float y, float sc, float r, float g, float b, float a, const char *s) {
+    if (!g_ov_font_ok || !s || !*s) return;
+    glEnable(GL_TEXTURE_2D);
+    glBindTexture(GL_TEXTURE_2D, GLN_OVERLAY_BASE);
+    glTexEnvi(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_MODULATE);
+    glColor4f(r, g, b, a);
+    float cx = x, ch = g_ov_line_h * sc;
+    glBegin(GL_QUADS);
+    for (; *s; s++) {
+        int idx = (unsigned char)*s - 32;
+        if (idx < 0 || idx >= 95) idx = 0;
+        float adv = g_ov_adv[idx];
+        float gx = (float)((idx % 16) * OV_CELL_W) + 1.0f;
+        float gy = (float)((idx / 16) * OV_CELL_H) + 1.0f;
+        float u0 = (gx - 0.2f) / (float)OV_TEX_W;
+        float v0 = (gy - 0.2f) / (float)OV_TEX_H;
+        float u1 = (gx + adv + 0.2f) / (float)OV_TEX_W;
+        float v1 = (gy + g_ov_line_h + 0.2f) / (float)OV_TEX_H;
+        float w = adv * sc;
+        if (idx > 0) {
+            glTexCoord2f(u0, v0); glVertex2f(cx, y);
+            glTexCoord2f(u1, v0); glVertex2f(cx + w, y);
+            glTexCoord2f(u1, v1); glVertex2f(cx + w, y + ch);
+            glTexCoord2f(u0, v1); glVertex2f(cx, y + ch);
+        }
+        cx += w;
+    }
+    glEnd();
+}
+
+static void ov_frame(void) {
+    HGLRC rc = wglGetCurrentContext();
+    if (!g_gl_on || !rc || g_winw <= 0 || g_winh <= 0) return;
+    if (!g_ov_init_done) {
+        ov_init(&g_ov);
+        ov_pull_cfg(&g_ov_val);
+        g_ov_init_done = 1;
+    }
+
+    float sc = (float)g_winh / 1080.0f;
+    if (sc < 0.72f) sc = 0.72f;
+    if (sc > 1.65f) sc = 1.65f;
+    float ph = (float)g_winh * 0.84f;
+    if (ph > (float)g_winh - 32.0f) ph = (float)g_winh - 32.0f;
+    float row_h = 36.0f * sc;
+    float header_h = 110.0f * sc;
+    float footer_h = 74.0f * sc;
+    int vis = (int)((ph - header_h - footer_h) / row_h);
+    if (vis < 6) vis = 6;
+    if (vis > 14) vis = 14;
+    g_ov.visible_rows = vis;
+
+    poll_pad();
+    int focus = game_has_focus();
+    OV_INPUT in; memset(&in, 0, sizeof in);
+    DWORD now = GetTickCount();
+    if (focus) {
+        int ks_ins = (GetAsyncKeyState(VK_INSERT) & 0x8000) != 0;
+        int ks_f1  = (GetAsyncKeyState(VK_F1) & 0x8000) != 0;
+        in.key_toggle = ks_ins || ks_f1;
+        if (g_ov_pad_valid) {
+            in.pad_back  = (g_ov_pad_b & XB_BACK) != 0;
+            in.pad_start = (g_ov_pad_b & XB_START) != 0;
+            in.up        = (g_ov_pad_b & XB_UP) != 0 || g_ov_pad_ly > 18000;
+            in.down      = (g_ov_pad_b & XB_DOWN) != 0 || g_ov_pad_ly < -18000;
+            in.left      = (g_ov_pad_b & XB_LEFT) != 0 || g_ov_pad_lx < -18000;
+            in.right     = (g_ov_pad_b & XB_RIGHT) != 0 || g_ov_pad_lx > 18000;
+            in.tab_prev  = (g_ov_pad_b & XB_LB) != 0;
+            in.tab_next  = (g_ov_pad_b & XB_RB) != 0;
+            in.accept    = (g_ov_pad_b & XB_A) != 0;
+            in.cancel    = (g_ov_pad_b & XB_B) != 0;
+            in.save      = (g_ov_pad_b & XB_X) != 0;
+            in.reset     = (g_ov_pad_b & XB_Y) != 0;
+            in.fast      = (g_ov_pad_lt > 80) || (g_ov_pad_rt > 80);
+        }
+        in.up       |= (GetAsyncKeyState(VK_UP) & 0x8000) != 0 || (GetAsyncKeyState('W') & 0x8000) != 0;
+        in.down     |= (GetAsyncKeyState(VK_DOWN) & 0x8000) != 0 || (GetAsyncKeyState('S') & 0x8000) != 0;
+        in.left     |= (GetAsyncKeyState(VK_LEFT) & 0x8000) != 0 || (GetAsyncKeyState('A') & 0x8000) != 0;
+        in.right    |= (GetAsyncKeyState(VK_RIGHT) & 0x8000) != 0 || (GetAsyncKeyState('D') & 0x8000) != 0;
+        in.tab_prev |= (GetAsyncKeyState('Q') & 0x8000) != 0;
+        in.tab_next |= (GetAsyncKeyState('E') & 0x8000) != 0 || (GetAsyncKeyState(VK_TAB) & 0x8000) != 0;
+        in.accept   |= (GetAsyncKeyState(VK_RETURN) & 0x8000) != 0 || (GetAsyncKeyState(VK_SPACE) & 0x8000) != 0;
+        in.cancel   |= (GetAsyncKeyState(VK_ESCAPE) & 0x8000) != 0;
+        in.save     |= (GetAsyncKeyState(VK_F5) & 0x8000) != 0;
+        in.reset    |= (GetAsyncKeyState('R') & 0x8000) != 0;
+        in.fast     |= (GetAsyncKeyState(VK_SHIFT) & 0x8000) != 0;
+    }
+
+    if (!g_ov.open) ov_pull_cfg(&g_ov_val);
+    OV_ACTIONS act;
+    ov_step(&g_ov, &g_ov_val, &in, now, &act);
+    if (act.toggled_open) {
+        if (g_ov.open) ov_pull_cfg(&g_ov_val);
+        logf_("overlay: %s", g_ov.open ? "aberto" : "fechado");
+    }
+    if (act.changed) ov_push_cfg(&g_ov_val);
+    if (act.save_ini) ov_save_ini(&g_ov_val, now);
+    if (!g_ov.open) return;
+
+    GLint fb = 0, tex0 = 0;
+    if (x_BindFramebuffer) {
+        glGetIntegerv(0x8CA6 /* GL_FRAMEBUFFER_BINDING */, &fb);
+        x_BindFramebuffer(GL_FRAMEBUFFER_EXT, 0);
+    }
+    glPushAttrib(GL_ALL_ATTRIB_BITS);
+    if (y_UseProgram) y_UseProgram(0);
+    if (y_ActiveTexture) y_ActiveTexture(GL_TEXTURE0_);
+    glGetIntegerv(GL_TEXTURE_BINDING_2D, &tex0);
+    ov_font_ensure(rc);
+
+    glViewport(0, 0, g_winw, g_winh);
+    glMatrixMode(GL_TEXTURE); glPushMatrix(); glLoadIdentity();
+    glMatrixMode(GL_PROJECTION); glPushMatrix(); glLoadIdentity();
+    glOrtho(0.0, (double)g_winw, (double)g_winh, 0.0, -1.0, 1.0);
+    glMatrixMode(GL_MODELVIEW); glPushMatrix(); glLoadIdentity();
+
+    glDisable(GL_SCISSOR_TEST); glDisable(GL_DEPTH_TEST); glDisable(GL_STENCIL_TEST);
+    glDisable(GL_ALPHA_TEST); glDisable(GL_CULL_FACE); glDisable(GL_FOG);
+    glDisable(GL_LIGHTING); glDisable(GL_COLOR_LOGIC_OP); glDisable(GL_DITHER);
+    glColorMask(1, 1, 1, 1); glPolygonMode(GL_FRONT_AND_BACK, GL_FILL);
+    glEnable(GL_BLEND); glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+
+    float pw = (float)g_winw * 0.36f;
+    if (pw < 500.0f * sc) pw = 500.0f * sc;
+    if (pw > (float)g_winw - 40.0f) pw = (float)g_winw - 40.0f;
+    float px = 28.0f * sc;
+    float py = ((float)g_winh - ph) * 0.5f;
+    float pad = 18.0f * sc;
+
+    /* Fundo + moldura */
+    ov_rect(px, py, pw, ph, 0.045f, 0.068f, 0.115f, 0.89f);
+    ov_border(px, py, pw, ph, 2.0f * sc < 1.5f ? 1.5f : 2.0f * sc, 0.98f, 0.76f, 0.22f, 0.72f);
+
+    /* Cabecalho */
+    ov_rect(px + 2.0f, py + 2.0f, pw - 4.0f, 56.0f * sc, 0.08f, 0.13f, 0.22f, 0.94f);
+    float tsc_big = 0.96f * sc;
+    float tsc_md  = 0.76f * sc;
+    float tsc_sm  = 0.66f * sc;
+    ov_text(px + pad, py + 9.0f * sc, tsc_big, 1.0f, 0.83f, 0.28f, 1.0f, "BBLIT2 FIX  v" FIX_VERSION);
+    ov_text(px + pad, py + 34.0f * sc, tsc_sm, 0.74f, 0.84f, 0.96f, 0.92f, "MENU AO VIVO   [Select+Start / Insert / F1]");
+
+    /* Abas */
+    float tab_y = py + 64.0f * sc, tab_h = 34.0f * sc;
+    float gap = 6.0f * sc;
+    float tab_w = (pw - 2.0f * pad - 2.0f * gap) / (float)OV_TAB_COUNT;
+    for (int t = 0; t < OV_TAB_COUNT; t++) {
+        float tx = px + pad + (float)t * (tab_w + gap);
+        int act_t = (t == g_ov.tab);
+        if (act_t) {
+            ov_rect(tx, tab_y, tab_w, tab_h, 0.96f, 0.72f, 0.18f, 0.94f);
+        } else {
+            ov_rect(tx, tab_y, tab_w, tab_h, 0.11f, 0.16f, 0.26f, 0.85f);
+            ov_border(tx, tab_y, tab_w, tab_h, 1.0f, 0.30f, 0.42f, 0.60f, 0.45f);
+        }
+        const char *tn = ov_tab_name(t);
+        float tw = ov_text_width(tn, tsc_md);
+        float th = g_ov_line_h * tsc_md;
+        ov_text(tx + (tab_w - tw) * 0.5f, tab_y + (tab_h - th) * 0.5f, tsc_md,
+                act_t ? 0.06f : 0.80f, act_t ? 0.08f : 0.88f, act_t ? 0.12f : 0.98f, 1.0f, tn);
+    }
+
+    /* Lista de opcoes */
+    const OV_ITEM *list[OV_ITEM_COUNT];
+    int count = ov_tab_items(g_ov.tab, list, OV_ITEM_COUNT);
+    float ly0 = tab_y + tab_h + 10.0f * sc;
+    int end_i = g_ov.scroll + vis;
+    if (end_i > count) end_i = count;
+    float text_h = g_ov_line_h * tsc_md;
+    float right_edge = px + pw - pad - (count > vis ? 10.0f * sc : 0.0f);
+    float val_w = 88.0f * sc;
+    float bar_w = 112.0f * sc;
+    float bar_x = right_edge - val_w - bar_w - 8.0f * sc;
+
+    for (int i = g_ov.scroll; i < end_i; i++) {
+        const OV_ITEM *it = list[i];
+        float ry = ly0 + (float)(i - g_ov.scroll) * row_h;
+        int sel = (i == g_ov.cursor);
+        int val = g_ov_val.val[it->id];
+        if (sel) {
+            ov_rect(px + pad - 4.0f * sc, ry, pw - 2.0f * pad + 4.0f * sc, row_h - 3.0f * sc, 0.16f, 0.31f, 0.54f, 0.90f);
+            ov_rect(px + pad - 4.0f * sc, ry, 4.0f * sc, row_h - 3.0f * sc, 1.0f, 0.80f, 0.24f, 1.0f);
+        } else if ((i & 1) == 0) {
+            ov_rect(px + pad - 4.0f * sc, ry, pw - 2.0f * pad + 4.0f * sc, row_h - 3.0f * sc, 1.0f, 1.0f, 1.0f, 0.03f);
+        }
+        float ty = ry + ((row_h - 3.0f * sc) - text_h) * 0.5f;
+        ov_text(px + pad + 6.0f * sc, ty, tsc_md,
+                sel ? 1.0f : 0.84f, sel ? 0.98f : 0.89f, sel ? 0.88f : 0.96f, 1.0f, it->label);
+
+        if (it->kind == OV_TOGGLE) {
+            float bw = 96.0f * sc, bh = 22.0f * sc;
+            float bx = right_edge - bw, by = ry + ((row_h - 3.0f * sc) - bh) * 0.5f;
+            if (val) ov_rect(bx, by, bw, bh, 0.16f, 0.62f, 0.34f, 0.92f);
+            else     ov_rect(bx, by, bw, bh, 0.36f, 0.17f, 0.20f, 0.88f);
+            if (sel) ov_border(bx, by, bw, bh, 1.0f, 1.0f, 0.85f, 0.35f, 0.85f);
+            char vbuf[32]; ov_format_value(it, val, vbuf, sizeof vbuf);
+            float vw = ov_text_width(vbuf, tsc_sm), vh = g_ov_line_h * tsc_sm;
+            ov_text(bx + (bw - vw) * 0.5f, by + (bh - vh) * 0.5f, tsc_sm, 1.0f, 1.0f, 1.0f, 1.0f, vbuf);
+        } else {
+            float bh = 8.0f * sc, by = ry + ((row_h - 3.0f * sc) - bh) * 0.5f;
+            float span = (float)(it->max_v - it->min_v);
+            float frac = span > 0.0f ? (float)(val - it->min_v) / span : 0.0f;
+            if (frac < 0.0f) frac = 0.0f; else if (frac > 1.0f) frac = 1.0f;
+            ov_rect(bar_x, by, bar_w, bh, 0.08f, 0.12f, 0.20f, 0.95f);
+            ov_rect(bar_x, by, bar_w * frac, bh,
+                    sel ? 1.0f : 0.32f, sel ? 0.78f : 0.72f, sel ? 0.22f : 0.96f, 0.95f);
+            ov_rect(bar_x + bar_w * frac - 2.0f * sc, by - 2.0f * sc, 4.0f * sc, bh + 4.0f * sc,
+                    1.0f, 1.0f, 1.0f, sel ? 1.0f : 0.7f);
+            char vbuf[32]; ov_format_value(it, val, vbuf, sizeof vbuf);
+            float vw = ov_text_width(vbuf, tsc_md);
+            ov_text(right_edge - vw, ty, tsc_md,
+                    sel ? 1.0f : 0.80f, sel ? 0.88f : 0.90f, sel ? 0.42f : 1.0f, 1.0f, vbuf);
+        }
+    }
+
+    /* Barra de rolagem */
+    if (count > vis) {
+        float sb_x = px + pw - pad - 4.0f * sc;
+        float sb_h = (float)vis * row_h - 3.0f * sc;
+        float th_h = sb_h * ((float)vis / (float)count);
+        if (th_h < 22.0f * sc) th_h = 22.0f * sc;
+        float max_s = (float)(count - vis);
+        float th_y = ly0 + (max_s > 0.0f ? (sb_h - th_h) * ((float)g_ov.scroll / max_s) : 0.0f);
+        ov_rect(sb_x, ly0, 4.0f * sc, sb_h, 1.0f, 1.0f, 1.0f, 0.10f);
+        ov_rect(sb_x, th_y, 4.0f * sc, th_h, 0.98f, 0.76f, 0.22f, 0.85f);
+    }
+
+    /* Toast de confirmacao */
+    if (g_ov.toast[0] && g_ov.toast_until != 0 && (int)(g_ov.toast_until - now) > 0) {
+        float ty_box = py + ph - footer_h - 30.0f * sc;
+        if (g_ov.toast_ok) ov_rect(px + pad, ty_box, pw - 2.0f * pad, 24.0f * sc, 0.12f, 0.48f, 0.26f, 0.92f);
+        else               ov_rect(px + pad, ty_box, pw - 2.0f * pad, 24.0f * sc, 0.56f, 0.36f, 0.10f, 0.92f);
+        float tw = ov_text_width(g_ov.toast, tsc_sm), th = g_ov_line_h * tsc_sm;
+        ov_text(px + (pw - tw) * 0.5f, ty_box + (24.0f * sc - th) * 0.5f, tsc_sm, 1.0f, 1.0f, 1.0f, 1.0f, g_ov.toast);
+    }
+
+    /* Rodape com atalhos */
+    float fy = py + ph - footer_h + 6.0f * sc;
+    ov_rect(px + pad, fy - 6.0f * sc, pw - 2.0f * pad, 1.0f, 1.0f, 1.0f, 1.0f, 0.16f);
+    ov_text(px + pad, fy + 4.0f * sc, tsc_sm, 0.76f, 0.85f, 0.96f, 0.92f,
+            "D-Pad/Setas: Navegar & Ajustar  |  LB/RB (Q/E): Aba  |  LT/RT (Shift): 2x");
+    ov_text(px + pad, fy + 27.0f * sc, tsc_sm, 1.0f, 0.84f, 0.34f, 0.96f,
+            "[X / F5] Salvar INI    [Y / R] Padroes da Aba    [B / Esc / Back+Start] Fechar");
+
+    glMatrixMode(GL_MODELVIEW); glPopMatrix();
+    glMatrixMode(GL_PROJECTION); glPopMatrix();
+    glMatrixMode(GL_TEXTURE); glPopMatrix();
+    glBindTexture(GL_TEXTURE_2D, (GLuint)tex0);
+    glPopAttrib();
+    if (x_BindFramebuffer) x_BindFramebuffer(GL_FRAMEBUFFER_EXT, (GLuint)fb);
+}
+
 // debug=1: F9 passa por alcance/LOD do mod e originais (4 combinações); F11 liga/desliga os efeitos de imagem
 static void debug_keys(void) {
+    if (g_gl_on && ov_blocks_game_input(&g_ov, GetTickCount())) return;
     static int prev2;
     int d2 = (GetAsyncKeyState(VK_F2) & 0x8000) != 0;
     if (d2 && !prev2 && g_rec_on && (GetAsyncKeyState(VK_SHIFT) & 0x8000)) {   // Shift+F2: diagnóstico do volume

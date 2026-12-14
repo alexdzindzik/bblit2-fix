@@ -14,8 +14,10 @@
 #define GLN_VA_N        1u
 #define GLN_POWER_BASE  0x7B1B0134u   // 0.15.1: barra do poder, 2 molduras (uma por personagem) + 2 preenchimentos azuis
 #define GLN_POWER_N     4u
-#define GLN_LIGHT_BASE  0x7B1B0140u   // 0.20: shadow map (0) + cópia da cena fallback (1)
-#define GLN_LIGHT_N     2u
+#define GLN_LIGHT_BASE   0x7B1B0140u   // 0.20: shadow map (0) + cópia da cena fallback (1)
+#define GLN_LIGHT_N      2u
+#define GLN_OVERLAY_BASE 0x7B1B0148u   // 0.21: atlas da fonte do menu overlay in-game
+#define GLN_OVERLAY_N    1u
 #define GLN_SHADOW_BASE 0x7B1B0200u   // sombras do HUD (sh_make), uma por textura do HUD
 #define GLN_SHADOW_N    0x1000u
 #endif
