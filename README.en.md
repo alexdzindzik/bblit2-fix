@@ -67,11 +67,11 @@ In **v0.20**, world-space cartoon lighting adds real shadows cast by characters,
 
 ![Modern Cartoon Lighting v0.20](docs/iluminacao_cartoon.jpg)
 
-In **v0.21**, the **Live In-Game Overlay Menu** (**Select + Start** on a controller or **Insert / F1** on the keyboard) lets you tweak 40 lighting, visual, and controller options live and save straight to `bblit2fix.ini` (2560×1440):
+In **v0.21+**, the **Live In-Game Overlay Menu** (**Select + Start** on a controller or **Insert / F1** on the keyboard) lets you tweak 46 lighting, visual, controller, and system options live and save straight to `bblit2fix.ini` (2560×1440):
 
 ![Live Overlay Menu v0.21](docs/overlay_menu.jpg)
 
-The 3 overlay tabs (`ILUMINACAO`, `VISUAL`, and `CONTROLE`):
+The first 3 overlay tabs (`ILUMINACAO`, `VISUAL`, and `CONTROLE` — **v0.22** also adds a 4th `SISTEMA` tab with a corner FPS + 1% low counter, live FPS target switching, HUD shadow, double-sided models, and Photo Mode):
 
 ![Overlay Menu Tabs v0.21](docs/overlay_abas.jpg)
 
@@ -85,13 +85,14 @@ The 3 overlay tabs (`ILUMINACAO`, `VISUAL`, and `CONTROLE`):
 - **Mipmaps and 16× anisotropic filtering**: less shimmering in the distance.
 - **Longer view distance** (up to 4×), and items, characters and objects pop in from 2× farther (up to 4×), with detailed models kept longer before the simplified ones (LOD).
 - **Palm trees and breakable rocks fixed at high resolution**: at 4K they turned into a stump and a dark strip, even without the mod, because the game's matrix math overflowed 16 bits.
+- **Double-sided character models** (new in 0.22, `[video] double_sided_models=1`): fixes transparent holes inside open character meshes (such as inside Taz's open mouth) by bypassing CPU backface culling on opaque character/object polygons while keeping scenery and translucent surfaces unchanged.
 - **Cutscenes like on PS1**: on PC the switch into a cutscene and back is almost instant, and Granny's scene after each boss looked cut short (on PS1 the picture stays up while the CD loads). The picture now fades to black in 1 s when a cutscene starts or ends, the next level fades in over 1 s, and the end of the speech the game used to cut is heard (`scene_fade`).
 - **Text and HUD in HD**: the game's font, numbers, icons and pause drawings are redrawn at 4× with smooth edges (xBR), on the fly, from the game's own textures.
 - **2D menus in true 16:9**: the main menu, configuration screens, loading screen and intros fill the screen; the mod measures the game's ring background and continues it to the edges.
 - **Soft shadow behind the level HUD** (`[hud] shadow`).
 - **Cartoon look** (`[toon]`): outline around characters and objects, volume lighting, rim light and bounce light.
 - **Modern cartoon lighting** (new in 0.20, `[lighting]`): 2048×2048 world-space shadow mapping cast by characters, enemies, items and objects, warm *Wind Waker HD*-style sun shading with smooth Gouraud terrain preserved, up to 8 automatic dynamic point lights from torches/flames/portals, water sky reflections & sparkles, soft gold sheen and sky-adaptive atmospheric fog. **F7** toggles it live in-game.
-- **Live in-game overlay menu** (new in 0.21): press **Select (Back) + Start** on an Xbox/XInput controller or **Insert** / **F1** on the keyboard to open a translucent 3-tab panel (`ILUMINACAO`, `VISUAL`, `CONTROLE`) with 40 real-time sliders & toggles, and save directly to `bblit2fix.ini` with **X** (or **F5**).
+- **Live in-game overlay menu** (new in 0.21, expanded in 0.22): press **Select (Back) + Start** on an Xbox/XInput controller or **Insert** / **F1** on the keyboard to open a translucent 4-tab panel (`ILUMINACAO`, `VISUAL`, `CONTROLE`, `SISTEMA`) with 46 real-time sliders & toggles — including corner FPS + 1% low counter (`[hud] show_fps`), live FPS target switching (`Monitor/30/60/90/120/144/165/240`), HUD shadow, double-sided models, and **Photo Mode** (**F6** hides the HUD / freeze scene in the overlay) — and save directly to `bblit2fix.ini` with **X** (or **F5**).
 - **Optional post-processing**: bloom, adaptive sharpening (CAS), saturation, contrast, vignette and gamma brightness.
 - The Video menu brightness no longer creeps up by itself every time the screen opens (`stable_brightness`).
 - **Automatic quality**: if the PC cannot hold 30 fps in a level, the mod lowers the anti-aliasing.
@@ -145,6 +146,7 @@ If you have more than one game disc in drives at the same time, the game uses th
 | `object_distance` | `[video]` | 200 | Distance at which items and characters appear, % of the original (100–1000, or `0` = unlimited, triggers kept original) |
 | `lod_distance` | `[video]` | 400 | Distance before switching to simplified models, % of the original (100–2000, or `0` = always max detail) |
 | `model_matrix_fix` | `[video]` | 1 | Fixes palm trees, breakable rocks and other scaled objects at high resolution; 0 = original |
+| `double_sided_models` | `[video]` | 1 | Prevents transparent holes inside open character meshes (e.g., Taz's open mouth); 0 = original culling |
 | `scene_fade` | `[video]` | 1 | Cutscenes fade out and in over 1 s, like on PS1, and the speech finishes (0 = like the original PC version) |
 | `auto_quality` | `[video]` | 1 | Lowers anti-aliasing if the PC cannot hold 30 fps |
 | `force_opengl` | `[video]` | 1 | Goes back to standard OpenGL if the game fell back to another driver (3dfx, SGI software) |
@@ -159,6 +161,7 @@ If you have more than one game disc in drives at the same time, the game uses th
 | `menu_fill` | `[video]` | 3 | 2D screens: 3 = 16:9 with the background continued to the edges, 1 = blurred sides, 2 = stretched, 0 = black bars |
 | `hires_menu` | `[video]` | 1 | 2D menu text at the monitor's resolution |
 | `shadow` | `[hud]` | 45 | Soft shadow behind the HUD, % of opacity (0 = no shadow) |
+| `show_fps` | `[hud]` | 0 | Discreet corner FPS, 1% low, and frame-time counter |
 | `button_prompts` | `[pad]` | 2 | Hints with the controller connected: 2 = Xbox icons, 1 = names (A, B, LB…), 0 = keys |
 | `menu_navigation` | `[pad]` | 1 | Controller in the start menus (d-pad/stick, A/Start, B goes back) |
 | `xinput` | `[pad]` | 1 | XInput controller |
@@ -199,7 +202,7 @@ If you have more than one game disc in drives at the same time, the game uses th
 | `emissive_lights` | `[lighting]` | 65 | Automatic dynamic 3D lights for torches, flames, portals and magic, up to 8 lights (0–100) |
 | `water_effects` / `gold_sheen` | `[lighting]` | 60 / 40 | Animated water sky reflections & sparkles (0–100) and soft gold sheen (0–100) |
 
-**Select (Back) + Start** (controller) or **Insert** / **F1** (keyboard) toggles the live overlay menu. **F7** toggles modern cartoon lighting live in-game. **F12** saves a lossless screenshot at the monitor's resolution in `bin\capturas\`.
+**Select (Back) + Start** (controller) or **Insert** / **F1** (keyboard) toggles the live overlay menu. **F6** toggles Photo Mode (hides HUD for screenshots). **F7** toggles modern cartoon lighting live in-game. **F12** saves a lossless screenshot at the monitor's resolution in `bin\capturas\`.
 
 With `debug=1` in `[fix]`, a few keys help compare: **Shift+F7** cycles lighting debug views (light, shadow map and normals), **F9** cycles the object distance and LOD between the mod's and the original, **Shift+F9** cycles live FOV presets, **F10** toggles the native 360° analog stick, **Shift+F10** toggles the proportional right-stick camera, **F11** turns the image effects and the outline on and off, **F3** turns off the in-between frames (back to the game's 30), and **F8** fakes a controller being disconnected/connected.
 
@@ -226,8 +229,7 @@ The pictures in the pack were made from the game's own art, for use with the ori
 - In split screen (2 players), the in-between frames are not interpolated.
 - The game's Video menu color adjustment (hue, saturation, brightness) applies to the 3D scene; the HUD and menus keep the original colors.
 - DLSS and ray tracing do not apply: the game uses OpenGL 1.x and projects the geometry on the CPU, like the PlayStation; the graphics card only gets 2D triangles.
-- Very distant objects still follow the engine's activation limit (`object_distance`, up to 4× the original).
-- Tweety may still disappear and reappear with a high `object_distance`.
+- Very distant objects still follow the engine's activation limit (`object_distance`, `100–1000` or `0` = unlimited while keeping triggers at original range).
 - The game's "Brightness" only boosts the texture colors. For more vivid colors, use `saturation`/`contrast` in `[postfx]`.
 
 ### Level with no sound, white textures or a freeze

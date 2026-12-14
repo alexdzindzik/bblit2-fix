@@ -6,13 +6,15 @@ typedef enum {
     OV_TAB_LIGHT = 0,
     OV_TAB_VISUAL = 1,
     OV_TAB_PAD = 2,
-    OV_TAB_COUNT = 3
+    OV_TAB_SYS = 3,
+    OV_TAB_COUNT = 4
 } OV_TAB;
 
 typedef enum {
     OV_TOGGLE = 0,
     OV_SLIDER = 1,
-    OV_ANGLE = 2
+    OV_ANGLE = 2,
+    OV_CHOICE = 3
 } OV_KIND;
 
 typedef enum {
@@ -61,6 +63,14 @@ typedef enum {
     OV_CAM_INV_Y,
     OV_CAM_INV_STICK,
     OV_CAM_INV_TRIG,
+
+    /* Aba 3: SISTEMA */
+    OV_SYS_SHOW_FPS,
+    OV_SYS_FPS,
+    OV_SYS_HUD_SHADOW,
+    OV_SYS_DOUBLE_SIDED,
+    OV_SYS_PHOTO_HUD,
+    OV_SYS_PHOTO_FREEZE,
 
     OV_ITEM_COUNT
 } OV_ID;
@@ -114,6 +124,18 @@ typedef struct {
     int toast_ok;
 } OV_STATE;
 
+#define OV_FPS_WIN 256
+
+typedef struct {
+    float dt[OV_FPS_WIN];
+    int head, count;
+    unsigned last_update_ms;
+    float disp_fps;
+    float disp_low1;
+    float disp_ms;
+    int ready;
+} OV_FPS_METER;
+
 void ov_init(OV_STATE *st);
 const OV_ITEM *ov_all_items(int *count);
 int ov_tab_items(int tab, const OV_ITEM **out, int max_out);
@@ -125,5 +147,14 @@ void ov_format_value(const OV_ITEM *it, int val, char *buf, int cap);
 void ov_set_toast(OV_STATE *st, const char *msg, int ok, unsigned now_ms);
 int ov_blocks_game_input(const OV_STATE *st, unsigned now_ms);
 void ov_step(OV_STATE *st, OV_VALUES *v, const OV_INPUT *in, unsigned now_ms, OV_ACTIONS *act);
+
+int ov_fps_preset_count(void);
+int ov_fps_preset_at(int idx);
+int ov_fps_preset_nearest(int fps);
+int ov_fps_preset_step(int fps, int dir);
+void ov_format_fps_value(int val, int monitor_hz, char *buf, int cap);
+
+void ov_fps_init(OV_FPS_METER *m);
+void ov_fps_sample(OV_FPS_METER *m, float dt_ms, unsigned now_ms);
 
 #endif

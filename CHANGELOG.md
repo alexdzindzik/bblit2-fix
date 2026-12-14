@@ -1,5 +1,11 @@
 # Histórico de versões
 
+## 0.22.0
+- **4ª aba `SISTEMA` no Menu Overlay ao vivo (46 opções no total)**: contador discreto de FPS + 1% pior + frametime no canto da tela (`[hud] show_fps=0`), troca de FPS alvo ao vivo (`Monitor/30/60/90/120/144/165/240`) sem reiniciar o jogo, slider de sombra do HUD (`[hud] shadow`), alternância de modelos dupla face e **Modo Foto** (**F6** oculta o HUD / congelar cena pelo overlay).
+- **Correção da boca transparente do Taz (`[video] double_sided_models=1`)**: ganchos seletivos nos 8 pontos de chamada opacos do *backface culling* na CPU de personagens e objetos (`0x41ee40`/`0x41efe0`), fechando o interior de malhas abertas com o Z-buffer de hardware sem alterar objetos translúcidos nem o cenário e sem custo extra na arena do jogo.
+- **Limitação do Piu-Piu encerrada**: removida das limitações conhecidas — com os objetos de lógica mantidos no alcance original desde a 0.12.2, o voo do Piu-Piu entre pontos de ajuda é o comportamento normal do jogo, não um bug.
+- **Testes**: `tests/test_overlay.c` expandido para 392 verificações (33/33 suítes C + mapa de endereços).
+
 ## 0.21.0
 - **Menu Overlay ao vivo dentro do jogo** (**Select/Back + Start** no controle Xbox/XInput ou **Insert** / **F1** no teclado): painel lateral translúcido em alta definição com 40 opções divididas em 3 abas (**ILUMINAÇÃO**, **VISUAL** e **CONTROLE**), permitindo ajustar em tempo real direção e altura do sol, sombras, neblina, emissivos, água, ouro, FOV, contorno cartoon, volume/rim, pós-processamento e sensibilidade/curvas do controle sem fechar o jogo.
 - **Navegação completa no controle e teclado com bloqueio limpo de inputs**: D-Pad/analógico esquerdo ou setas/WASD navegam e ajustam (LT/RT ou Shift para passo 2×), **LB/RB** (ou Q/E/Tab) trocam de aba, **X / F5** grava direto no `bblit2fix.ini` preservando comentários, **Y / R** restaura os padrões da aba e **B / Esc / Select+Start** fecha com janela anti-vazamento de 220 ms (sem mover o personagem nem abrir pausa ao sair).
