@@ -49,11 +49,72 @@ static const OV_ITEM k_items[OV_ITEM_COUNT] = {
     { OV_TAB_PAD, OV_CAM_INV_Y,         "Inverter Eixo Y",      "pad", "invert_camera_y",        OV_TOGGLE,   0,   1,  1,   0, "" },
     { OV_TAB_PAD, OV_CAM_INV_STICK,     "Inverter Giro Stick",  "pad", "invert_camera_stick",    OV_TOGGLE,   0,   1,  1,   1, "" },
     { OV_TAB_PAD, OV_CAM_INV_TRIG,      "Inverter Gatilhos",    "pad", "invert_camera_triggers", OV_TOGGLE,   0,   1,  1,   1, "" },
+
+    /* Aba 3: SISTEMA */
+    { OV_TAB_SYS, OV_SYS_SHOW_FPS,      "Mostrar FPS",          "hud",   "show_fps",             OV_TOGGLE,   0,   1,  1,   0, "" },
+    { OV_TAB_SYS, OV_SYS_FPS,           "FPS Alvo",             "video", "fps",                  OV_CHOICE,   0, 360,  1,   0, " FPS" },
+    { OV_TAB_SYS, OV_SYS_HUD_SHADOW,    "Sombra do HUD",        "hud",   "shadow",               OV_SLIDER,   0, 100,  5,  45, "%" },
+    { OV_TAB_SYS, OV_SYS_DOUBLE_SIDED,  "Modelos Dupla Face",   "video", "double_sided_models",  OV_TOGGLE,   0,   1,  1,   1, "" },
+    { OV_TAB_SYS, OV_SYS_PHOTO_HUD,     "Modo Foto (Sem HUD)",  NULL,    NULL,                   OV_TOGGLE,   0,   1,  1,   0, "" },
+    { OV_TAB_SYS, OV_SYS_PHOTO_FREEZE,  "Congelar Cena (Foto)", NULL,    NULL,                   OV_TOGGLE,   0,   1,  1,   0, "" },
 };
 
 static const char *const k_tab_names[OV_TAB_COUNT] = {
-    "ILUMINACAO", "VISUAL", "CONTROLE"
+    "ILUMINACAO", "VISUAL", "CONTROLE", "SISTEMA"
 };
+
+static const int k_fps_presets[] = { 0, 30, 60, 90, 120, 144, 165, 240 };
+enum { FPS_PRESET_N = (int)(sizeof k_fps_presets / sizeof *k_fps_presets) };
+
+int ov_fps_preset_count(void) { return FPS_PRESET_N; }
+int ov_fps_preset_at(int idx) {
+    if (idx < 0 || idx >= FPS_PRESET_N) return 0;
+    return k_fps_presets[idx];
+}
+
+int ov_fps_preset_nearest(int fps) {
+    if (fps <= 0) return 0;
+    int best = 1, best_d = 1000000;
+    for (int i = 1; i < FPS_PRESET_N; i++) {
+        int d = k_fps_presets[i] - fps;
+        if (d < 0) d = -d;
+        if (d < best_d) { best_d = d; best = i; }
+    }
+    return best;
+}
+
+int ov_fps_preset_step(int fps, int dir) {
+    if (!dir) return fps;
+    if (fps > 0) {
+        /* se for um valor intermediario do .ini (ex: 75), anda para o vizinho direto na direcao pedida */
+        if (dir > 0) {
+            for (int i = 1; i < FPS_PRESET_N; i++) {
+                if (k_fps_presets[i] > fps) return k_fps_presets[i];
+            }
+            return k_fps_presets[FPS_PRESET_N - 1];
+        } else {
+            for (int i = FPS_PRESET_N - 1; i >= 1; i--) {
+                if (k_fps_presets[i] < fps) return k_fps_presets[i];
+            }
+            return 0;
+        }
+    }
+    int idx = ov_fps_preset_nearest(fps);
+    idx += (dir > 0) ? 1 : -1;
+    if (idx < 0) idx = 0;
+    if (idx >= FPS_PRESET_N) idx = FPS_PRESET_N - 1;
+    return k_fps_presets[idx];
+}
+
+void ov_format_fps_value(int val, int monitor_hz, char *buf, int cap) {
+    if (!buf || cap <= 0) return;
+    if (val <= 0) {
+        if (monitor_hz > 0) snprintf(buf, (size_t)cap, "Monitor (%d)", monitor_hz);
+        else snprintf(buf, (size_t)cap, "Monitor");
+    } else {
+        snprintf(buf, (size_t)cap, "%d FPS", val);
+    }
+}
 
 static void clamp_scroll(OV_STATE *st, int count) {
     int vis = st->visible_rows > 0 ? st->visible_rows : 10;
@@ -124,6 +185,15 @@ void ov_clamp_values(OV_VALUES *v) {
             v->val[i] = a;
         } else if (it->kind == OV_TOGGLE) {
             v->val[i] = v->val[i] ? 1 : 0;
+        } else if (it->kind == OV_CHOICE) {
+            if (i == OV_SYS_FPS) {
+                int f = v->val[i];
+                if (f != 0) {
+                    if (f < 30) f = 30;
+                    if (f > 360) f = 360;
+                }
+                v->val[i] = f;
+            }
         } else {
             if (v->val[i] < it->min_v) v->val[i] = it->min_v;
             if (v->val[i] > it->max_v) v->val[i] = it->max_v;
@@ -141,6 +211,8 @@ void ov_format_value(const OV_ITEM *it, int val, char *buf, int cap) {
     if (!it) { buf[0] = 0; return; }
     if (it->kind == OV_TOGGLE) {
         snprintf(buf, (size_t)cap, "%s", val ? "LIGADO" : "DESLIGADO");
+    } else if (it->kind == OV_CHOICE && it->id == OV_SYS_FPS) {
+        ov_format_fps_value(val, 0, buf, cap);
     } else {
         snprintf(buf, (size_t)cap, "%d%s", val, it->unit ? it->unit : "");
     }
@@ -169,6 +241,10 @@ static int apply_delta(OV_VALUES *v, const OV_ITEM *it, int dir, int fast) {
     int prev = v->val[it->id];
     if (it->kind == OV_TOGGLE) {
         v->val[it->id] = prev ? 0 : 1;
+        return v->val[it->id] != prev;
+    }
+    if (it->kind == OV_CHOICE && it->id == OV_SYS_FPS) {
+        v->val[it->id] = ov_fps_preset_step(prev, dir);
         return v->val[it->id] != prev;
     }
     int step = it->step * (fast && it->step * 2 <= (it->max_v - it->min_v) ? 2 : 1);
@@ -297,7 +373,7 @@ void ov_step(OV_STATE *st, OV_VALUES *v, const OV_INPUT *in, unsigned now_ms, OV
     if (adj_fire) {
         changed |= apply_delta(v, cur, adj, in->fast);
     }
-    if (e_accept && cur->kind == OV_TOGGLE) {
+    if (e_accept && (cur->kind == OV_TOGGLE || cur->kind == OV_CHOICE)) {
         changed |= apply_delta(v, cur, 1, 0);
     }
     if (e_reset) {
@@ -311,4 +387,52 @@ void ov_step(OV_STATE *st, OV_VALUES *v, const OV_INPUT *in, unsigned now_ms, OV
     if (changed && act) {
         act->changed = 1;
     }
+}
+
+void ov_fps_init(OV_FPS_METER *m) {
+    if (!m) return;
+    memset(m, 0, sizeof *m);
+}
+
+void ov_fps_sample(OV_FPS_METER *m, float dt_ms, unsigned now_ms) {
+    if (!m || !(dt_ms > 0.0f) || dt_ms >= 1000.0f) return;
+    m->dt[m->head] = dt_ms;
+    m->head = (m->head + 1) % OV_FPS_WIN;
+    if (m->count < OV_FPS_WIN) m->count++;
+    if (m->count < 4) return;
+    if (m->ready && (unsigned)(now_ms - m->last_update_ms) < 250u) return;
+
+    /* Limita a janela aos ultimos ~1000 ms (min 8 quadros, se disponiveis) */
+    float win[OV_FPS_WIN];
+    int n = 0;
+    float sum = 0.0f;
+    for (int i = 0; i < m->count; i++) {
+        int idx = (m->head - 1 - i + OV_FPS_WIN) % OV_FPS_WIN;
+        float d = m->dt[idx];
+        win[n++] = d;
+        sum += d;
+        if (n >= 8 && sum >= 1000.0f) break;
+    }
+    float avg_ms = sum / (float)n;
+    /* Ordenacao decrescente para calcular 1% low */
+    for (int i = 1; i < n; i++) {
+        float key = win[i];
+        int j = i - 1;
+        while (j >= 0 && win[j] < key) {
+            win[j + 1] = win[j];
+            j--;
+        }
+        win[j + 1] = key;
+    }
+    int k = (n + 99) / 100;
+    if (k < 1) k = 1;
+    float wsum = 0.0f;
+    for (int i = 0; i < k; i++) wsum += win[i];
+    float low_ms = wsum / (float)k;
+
+    m->disp_ms = avg_ms;
+    m->disp_fps = avg_ms > 0.001f ? 1000.0f / avg_ms : 0.0f;
+    m->disp_low1 = low_ms > 0.001f ? 1000.0f / low_ms : 0.0f;
+    m->last_update_ms = now_ms;
+    m->ready = 1;
 }
