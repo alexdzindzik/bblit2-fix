@@ -26,7 +26,7 @@ jobs:
       - name: Run Python address-map tests
         run: python3 tools/versoes/test_mapa_enderecos.py
 
-      - name: Run C unit tests (30 suites) and cross-compile dinput.dll
+      - name: Run C unit tests (32 suites) and cross-compile dinput.dll
         run: bash build.sh
 
       - name: Print build checksums

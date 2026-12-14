@@ -63,6 +63,10 @@ With the HD menus pack, the Sound, Video and Controls screens are in 16:9 too:
 
 ![Sound, Video and Controls with the HD menus pack](docs/menus_16x9.jpg)
 
+In **v0.20**, world-space cartoon lighting adds real shadows cast by characters, warm *Wind Waker HD* sun shading, water reflections and atmospheric perspective (2560×1440):
+
+![Modern Cartoon Lighting v0.20](docs/iluminacao_cartoon.jpg)
+
 ## What it changes
 
 **Video**
@@ -78,6 +82,7 @@ With the HD menus pack, the Sound, Video and Controls screens are in 16:9 too:
 - **2D menus in true 16:9**: the main menu, configuration screens, loading screen and intros fill the screen; the mod measures the game's ring background and continues it to the edges.
 - **Soft shadow behind the level HUD** (`[hud] shadow`).
 - **Cartoon look** (`[toon]`): outline around characters and objects, volume lighting, rim light and bounce light.
+- **Modern cartoon lighting** (new in 0.20, `[lighting]`): 2048×2048 world-space shadow mapping cast by characters, enemies, items and objects, warm *Wind Waker HD*-style sun shading with smooth Gouraud terrain preserved, up to 8 automatic dynamic point lights from torches/flames/portals, water sky reflections & sparkles, soft gold sheen and sky-adaptive atmospheric fog. **F7** toggles it live in-game.
 - **Optional post-processing**: bloom, adaptive sharpening (CAS), saturation, contrast, vignette and gamma brightness.
 - The Video menu brightness no longer creeps up by itself every time the screen opens (`stable_brightness`).
 - **Automatic quality**: if the PC cannot hold 30 fps in a level, the mod lowers the anti-aliasing.
@@ -175,10 +180,19 @@ If you have more than one game disc in drives at the same time, the game uses th
 | `volume` | `[toon]` | 60 | Volume on characters and objects: light from above and from the left (0–100) |
 | `rim` | `[toon]` | 30 | **Rim light** on the edge of the shadow side (0–100) |
 | `bounce_light` | `[toon]` | 40 | Bounce light: a surface's color tints what is near it (0–100; needs `[postfx] enabled=1`) |
+| `enabled` | `[lighting]` | 1 | Turns on Modern Cartoon Lighting and world-space Shadow Mapping (**F7** toggles live) |
+| `sun_azimuth` / `sun_elevation` | `[lighting]` | 225 / 48 | Fixed world-space sun direction: azimuth (0–359°) and elevation above horizon (10–85°) |
+| `sun_strength` / `shadows` | `[lighting]` | 70 / 70 | Stylized sun lighting strength (0–100) and real cast shadow opacity (0–100) |
+| `shadow_resolution` / `shadow_radius` | `[lighting]` | 2048 / 1800 | Shadow Map resolution (1024, 2048 or 4096) and radius in world units (1000–6000) |
+| `scenery_shadows` | `[lighting]` | 0 | 0 = only characters, enemies, items and objects cast shadows; 1 = scenery casts shadows too |
+| `specular` | `[lighting]` | 30 | Soft sunlit specular sheen (0–100) |
+| `fog` / `fog_start` / `fog_end` | `[lighting]` | 35 / 2400 / 16000 | Sky-adaptive atmospheric fog (strength 0–100, start and end distances in world units) |
+| `emissive_lights` | `[lighting]` | 65 | Automatic dynamic 3D lights for torches, flames, portals and magic, up to 8 lights (0–100) |
+| `water_effects` / `gold_sheen` | `[lighting]` | 60 / 40 | Animated water sky reflections & sparkles (0–100) and soft gold sheen (0–100) |
 
-**F12** saves a lossless screenshot at the monitor's resolution in `bin\capturas\`.
+**F7** toggles modern cartoon lighting live in-game. **F12** saves a lossless screenshot at the monitor's resolution in `bin\capturas\`.
 
-With `debug=1` in `[fix]`, a few keys help compare: **F9** cycles the object distance and LOD between the mod's and the original, **Shift+F9** cycles live FOV presets, **F10** toggles the native 360° analog stick, **Shift+F10** toggles the proportional right-stick camera, **F11** turns the image effects and the outline on and off, **F3** turns off the in-between frames (back to the game's 30), and **F8** fakes a controller being disconnected/connected.
+With `debug=1` in `[fix]`, a few keys help compare: **Shift+F7** cycles lighting debug views (light, shadow map and normals), **F9** cycles the object distance and LOD between the mod's and the original, **Shift+F9** cycles live FOV presets, **F10** toggles the native 360° analog stick, **Shift+F10** toggles the proportional right-stick camera, **F11** turns the image effects and the outline on and off, **F3** turns off the in-between frames (back to the game's 30), and **F8** fakes a controller being disconnected/connected.
 
 ## Optional packs (Brazilian version)
 

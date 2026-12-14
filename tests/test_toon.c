@@ -142,6 +142,10 @@ static void test_gl_names(void) {   // nomes fixos do mod: faixas sem sobreposi√
     CHECK(!overlap(GLN_VA_BASE, GLN_VA_N, GLN_FX_BASE, GLN_FX_N) && !overlap(GLN_VA_BASE, GLN_VA_N, GLN_TOON_BASE, GLN_TOON_N) &&
           !overlap(GLN_VA_BASE, GLN_VA_N, GLN_MEDAL_BASE, GLN_MEDAL_N) && !overlap(GLN_VA_BASE, GLN_VA_N, GLN_MENU_BASE, GLN_MENU_N) &&
           !overlap(GLN_VA_BASE, GLN_VA_N, GLN_SHADOW_BASE, GLN_SHADOW_N));
+    CHECK(!overlap(GLN_LIGHT_BASE, GLN_LIGHT_N, GLN_FX_BASE, GLN_FX_N) && !overlap(GLN_LIGHT_BASE, GLN_LIGHT_N, GLN_TOON_BASE, GLN_TOON_N) &&
+          !overlap(GLN_LIGHT_BASE, GLN_LIGHT_N, GLN_MEDAL_BASE, GLN_MEDAL_N) && !overlap(GLN_LIGHT_BASE, GLN_LIGHT_N, GLN_MENU_BASE, GLN_MENU_N) &&
+          !overlap(GLN_LIGHT_BASE, GLN_LIGHT_N, GLN_VA_BASE, GLN_VA_N) && !overlap(GLN_LIGHT_BASE, GLN_LIGHT_N, GLN_POWER_BASE, GLN_POWER_N) &&
+          !overlap(GLN_LIGHT_BASE, GLN_LIGHT_N, GLN_SHADOW_BASE, GLN_SHADOW_N));
 }
 
 // ---------------------------------------------------------------- volume (etapa A4)

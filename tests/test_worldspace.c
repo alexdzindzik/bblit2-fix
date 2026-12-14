@@ -1,0 +1,96 @@
+// Testes da conversao entre espaco de vista e mundo (src/worldspace.c)
+#include <math.h>
+#include <stdio.h>
+#include "../src/worldspace.h"
+
+static int g_fail, g_run;
+#define CHECK(c) do { g_run++; if (!(c)) { g_fail++; printf("FALHOU %s:%d: %s\n", __FILE__, __LINE__, #c); } } while (0)
+
+static int nearf(float a, float b, float eps) { return fabsf(a - b) <= eps; }
+
+static void build_level_cam(float yaw_deg, const int pos[3], short r[9], int o[3], float sx, float sy) {
+    // Camera nivelada no plano XZ (world Y-down => row1 = (0, -1, 0))
+    double a = yaw_deg * 3.14159265358979323846 / 180.0;
+    double c = cos(a), s = sin(a);
+    r[0] = (short)lround(sx * c * 4096.0);
+    r[1] = 0;
+    r[2] = (short)lround(sx * s * 4096.0);
+    r[3] = 0;
+    r[4] = (short)lround(sy * (-1.0) * 4096.0);
+    r[5] = 0;
+    r[6] = (short)lround(s * 4096.0);
+    r[7] = 0;
+    r[8] = (short)lround((-c) * 4096.0);
+    o[0] = -pos[0]; o[1] = -pos[1]; o[2] = -pos[2];
+}
+
+int main(void) {
+    // 1. Extrai base ortonormal e escalas sx_eff / sy_eff / sz_eff
+    short r[9]; int o[3];
+    int cam_p[3] = { 1200, -450, 3400 };
+    build_level_cam(37.0f, cam_p, r, o, 3.75f, 6.0f);
+    WS_CAM cam;
+    CHECK(ws_cam_extract(r, o, &cam) == 1);
+    CHECK(cam.valid == 1);
+    CHECK(nearf(cam.sx_eff, 3.75f, 1e-2f));
+    CHECK(nearf(cam.sy_eff, 6.0f, 1e-2f));
+    CHECK(nearf(cam.sz_eff, 1.0f, 1e-2f));
+    CHECK(nearf(cam.pos[0], 1200.0f, 1e-4f) && nearf(cam.pos[1], -450.0f, 1e-4f) && nearf(cam.pos[2], 3400.0f, 1e-4f));
+
+    for (int i = 0; i < 3; i++) {
+        for (int j = 0; j < 3; j++) {
+            float d = cam.r[i * 3 + 0] * cam.r[j * 3 + 0] +
+                      cam.r[i * 3 + 1] * cam.r[j * 3 + 1] +
+                      cam.r[i * 3 + 2] * cam.r[j * 3 + 2];
+            CHECK(nearf(d, i == j ? 1.0f : 0.0f, 1e-5f));
+        }
+    }
+    float det = cam.r[0] * (cam.r[4] * cam.r[8] - cam.r[5] * cam.r[7]) -
+                cam.r[1] * (cam.r[3] * cam.r[8] - cam.r[5] * cam.r[6]) +
+                cam.r[2] * (cam.r[3] * cam.r[7] - cam.r[4] * cam.r[6]);
+    CHECK(nearf(det, 1.0f, 1e-5f));
+
+    // 2. Ida e volta view <-> world e ws_unproject_view com proporcao 1:1
+    float v0[3] = { 123.5f, -45.25f, -678.0f }, w[3], v1[3];
+    ws_view_to_world_pos(&cam, v0, w);
+    ws_world_to_view_pos(&cam, w, v1);
+    CHECK(nearf(v0[0], v1[0], 1e-3f) && nearf(v0[1], v1[1], 1e-3f) && nearf(v0[2], v1[2], 1e-3f));
+
+    float uv_out[3];
+    ws_unproject_view(300.0f, 480.0f, -1000.0f, 400.0f, 3.75f, 6.0f, 1.0f, uv_out);
+    CHECK(nearf(uv_out[0], 200.0f, 1e-3f) && nearf(uv_out[1], 200.0f, 1e-3f) && nearf(uv_out[2], -1000.0f, 1e-3f));
+
+    // 3. Interpolacao suave e corte de camera
+    WS_CAM camA, camB, camMid;
+    int posA[3] = { 100, 0, 200 }, posB[3] = { 300, 0, 400 }, posFar[3] = { 6000, 0, 200 };
+    build_level_cam(10.0f, posA, r, o, 3.75f, 6.0f);
+    CHECK(ws_cam_extract(r, o, &camA) == 1);
+    build_level_cam(20.0f, posB, r, o, 3.75f, 6.0f);
+    CHECK(ws_cam_extract(r, o, &camB) == 1);
+    CHECK(ws_cam_lerp(&camA, &camB, 0.5f, &camMid) == 1);
+    CHECK(nearf(camMid.pos[0], 200.0f, 1e-3f) && nearf(camMid.pos[2], 300.0f, 1e-3f));
+    float d02 = camMid.r[0] * camMid.r[6] + camMid.r[1] * camMid.r[7] + camMid.r[2] * camMid.r[8];
+    CHECK(nearf(d02, 0.0f, 1e-5f));
+
+    // Salto > 3000 unidades: usa B direto sem interpolar
+    build_level_cam(10.0f, posFar, r, o, 3.75f, 6.0f);
+    CHECK(ws_cam_extract(r, o, &camB) == 1);
+    CHECK(ws_cam_lerp(&camA, &camB, 0.5f, &camMid) == 1);
+    CHECK(nearf(camMid.pos[0], 6000.0f, 1e-3f));
+
+    // 4. Sol fixo no mundo (Y-down: cima = -Y) e matrizes invalidas
+    float sun_w[3];
+    ws_sun_from_angles(225.0f, 48.0f, sun_w);
+    CHECK(sun_w[1] < -0.5f);
+
+    short zero_r[9] = { 0 };
+    CHECK(ws_cam_extract(zero_r, o, &cam) == 0 && cam.valid == 0);
+
+    short mir_r[9];
+    build_level_cam(0.0f, cam_p, mir_r, o, 1.0f, 1.0f);
+    mir_r[4] = (short)(-mir_r[4]);
+    CHECK(ws_cam_extract(mir_r, o, &cam) == 0 && cam.valid == 0);
+
+    printf("test_worldspace: %d/%d verificacoes ok\n", g_run - g_fail, g_run);
+    return g_fail != 0;
+}
