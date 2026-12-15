@@ -164,7 +164,7 @@ Para quem não quer gerar os menus com os scripts de [tools/hd_menu](tools/hd_me
 - o menu principal, a Configuração, o Som, o Vídeo, os Controles e a tela de carregar em 16:9, com arte ilustrada;
 - as letras novas da pausa, do inventário e das dicas (fonte Lilita One, licença OFL), com a fita do título e a cenoura no item escolhido.
 
-Para instalar, extraia a pasta `hd` para a pasta `bin` do jogo, ao lado do `dinput.dll`. Precisa do mod 0.16 ou mais novo e da versão brasileira do jogo: com o disco internacional, as telas ilustradas não aparecem. Para voltar aos menus de antes, apague ou renomeie a pasta `hd`. O HUD com medalhões e as texturas do cenário não vêm no pacote.
+Para instalar, extraia a pasta `hd` para a pasta `bin` do jogo, ao lado do `dinput.dll`. Precisa do mod 0.16 ou mais novo. Desde a **v0.24**, os pacotes 16:9 também reconhecem os 7 idiomas da edição internacional (`menu16x9`, `carregar16x9`, `som16x9`, `video16x9`, `controles16x9` e `config16x9` com 4 botões visíveis ou pacote com 5º botão `Language`), porém as imagens prontas do pacote vêm com os textos pintados em português e a tela de Configuração cai para os anéis 16:9 se o 5º botão `Language` estiver visível. Para voltar aos menus de antes, apague ou renomeie a pasta `hd`. O HUD com medalhões e as texturas do cenário não vêm no pacote.
 
 As imagens do pacote foram feitas a partir da arte do próprio jogo, para uso com o jogo original. Por isso o pacote fica fora deste repositório.
 
@@ -253,12 +253,12 @@ Com `debug=1` (seção `[fix]`), algumas teclas ajudam a comparar: **Shift+F7** 
 ## Limitações conhecidas
 
 - Com `fps` acima de 30, a imagem fica 1 tick (~33 ms) atrás do jogo. A lógica continua a 30 Hz: animações que o próprio jogo só avança a cada 2 ticks continuam no mesmo ritmo. Os 60 fps só foram testados num PC com monitor de 144 Hz: se em outra máquina algo travar ou tremer, `fps=30` no ini volta ao comportamento original.
-- Ao girar a câmera rápido, um objeto que entra pela borda da tela pode dar um pulinho de 1 tick: o teste de tela dos objetos também comanda o comportamento deles, e por isso não foi alargado (o do cenário foi).
+- Ao girar a câmera rápido, objetos 3D que entram pela borda da tela são reprojetados de forma atômica em espaço de mundo da câmera atual para a anterior (desde a v0.24), eliminando o pulo de 1 tick em objetos parados ou lentos sem alterar o teste de tela nem os gatilhos originais do motor.
 - Na tela dividida (2 jogadores), os quadros intermediários não são interpolados.
 - O ajuste de cor do menu Vídeo do jogo (matiz, saturação e brilho) vale para a cena 3D (`[video] color_adjust_scene=1`): o HUD e os menus ficam com as cores originais. Com `color_adjust_scene=0` ele volta para as paletas das texturas, como no original (e, com o Brilho alto, a peça dos olhos da Vovó e do Piu-Piu volta a sair mais clara que a cabeça).
 - DLSS e ray tracing não se aplicam: o jogo usa OpenGL 1.x e projeta a geometria na CPU, como o PlayStation; a placa só recebe triângulos 2D, sem vetores de movimento nem profundidade.
 - Objetos muito distantes ainda obedecem ao limite de ativação do motor (`object_distance`, `100–1000` ou `0` = ilimitado mantendo os gatilhos no alcance original).
-- Foram mapeadas a versão brasileira e a internacional do `bblit2.exe`. Os pacotes opcionais (menus HD e ilustrados em 16:9, HUD com medalhões, letras novas e texturas do cenário) foram feitos e testados só com a brasileira; os menus ilustrados reconhecem as imagens dos menus em português e não aparecem com o disco internacional.
+- Foram mapeadas a versão brasileira e a internacional do `bblit2.exe`. Desde a v0.24, o reconhecimento dos menus 16:9 funciona nos 7 idiomas da versão internacional (`menu16x9`, `carregar16x9`, `som16x9`, `video16x9`, `controles16x9`, além de `config16x9` quando há 4 botões visíveis ou em pacotes personalizados de 5 botões com `Language`); no pacote pronto v1, a arte dos menus ilustrados permanece com textos pintados em português (e a Configuração usa o fundo 16:9 de anéis se o 5º botão `Language` aparecer). Os demais pacotes opcionais (HUD com medalhões, letras novas e texturas do cenário) continuam voltados à brasileira.
 - Com dois discos do jogo nos drives ao mesmo tempo, o jogo usa o primeiro drive (pela letra) que tiver os arquivos dele, mesmo que seja o da outra versão. Deixe só o disco da versão que vai jogar.
 - O "Brilho" do menu Vídeo do jogo realça só as cores das texturas. Acima do meio da barra, o jogo deixava cores claras "darem a volta" e virarem manchas escuras; desde a 0.14 o mod segura essas cores no máximo. Para cores mais vivas, `saturation`/`contrast` em `[postfx]` valem para a imagem inteira.
 

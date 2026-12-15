@@ -4,6 +4,7 @@
 #include <stdio.h>
 #include <math.h>
 #include "menu16.h"
+#include "menu_i18n.h"
 
 static int two(const char *v, int *a, int *b) { return sscanf(v, "%d , %d", a, b) == 2; }
 
@@ -167,7 +168,7 @@ int m16_match(const M16_LAYOUT *L, const M16_GITEM *g, int n, int *map) {
     for (int i = 0; i < L->n; i++) {
         map[i] = -1;
         for (int j = 0; j < n && map[i] < 0; j++) {
-            if (g[j].type != 4 || !g[j].visible || !g[j].name || strcmp(g[j].name, L->it[i].name)) continue;
+            if (g[j].type != 4 || !g[j].visible || !menu_i18n_eq(g[j].name, L->it[i].name)) continue;
             int taken = 0;
             for (int k = 0; k < i; k++) if (map[k] == j) taken = 1;
             if (!taken) map[i] = j;

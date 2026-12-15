@@ -172,6 +172,16 @@ int ws_reproject_screen(const WS_CAM *cam_from, float K_from, const WS_CAM *cam_
     return ws_project_view(v_to, K_to, cam_to->sx_eff, cam_to->sy_eff, cam_to->sz_eff, out_to);
 }
 
+int ws_reproject_edge(const WS_CAM *cam_from, float K_from, const WS_CAM *cam_to, float K_to,
+                      const float p_from[3], float z_min, float max_dz, float out_to[3]) {
+    if (!cam_from || !cam_to || !p_from || !out_to) return 0;
+    if (z_min < 2.0f) z_min = 2.0f;
+    if (!(p_from[2] < -z_min) || !(max_dz > 0.0f)) return 0;
+    if (!ws_reproject_screen(cam_from, K_from, cam_to, K_to, p_from, out_to)) return 0;
+    if (!(out_to[2] < -z_min) || !(fabsf(out_to[2] - p_from[2]) < max_dz)) return 0;
+    return isfinite(out_to[0]) && isfinite(out_to[1]) && isfinite(out_to[2]);
+}
+
 void ws_world_to_view_dir(const WS_CAM *cam, const float wdir[3], float vdir[3]) {
     if (!cam || !cam->valid) {
         vdir[0] = wdir[0]; vdir[1] = wdir[1]; vdir[2] = wdir[2];

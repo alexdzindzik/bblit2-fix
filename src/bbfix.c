@@ -35,6 +35,7 @@
 #include "som16.h"
 #include "vid16.h"
 #include "ctl16.h"
+#include "menu_i18n.h"
 #include "logkeep.h"
 #include "gamelog.h"
 #include "fx.h"
@@ -3830,7 +3831,7 @@ static int g_ip_tint;          // debug F2: pinta o que não é interpolado (cor
 static int *g_ip_col;          // por comando de B: GR_COLOR -> vértice seguinte (para a pintura do F2)
 static unsigned char *g_ip_why;   // debug F2: por que o vértice de B não foi interpolado (IP_W_*), para a cor da pintura
 enum { IP_W_OK, IP_W_NOPAIR, IP_W_INV, IP_W_BEHIND, IP_W_JUMP, IP_W_OBJ, IP_W_JUMP_CEN };
-static struct { long ticks, vtx, keyed, nopair, inv, behind, jump, interp, bad_objs, cmd_max, spr, spr_interp; } g_ip_st;   // debug: contagens a cada ~5 s
+static struct { long ticks, vtx, keyed, nopair, inv, behind, jump, interp, bad_objs, cmd_max, spr, spr_interp, reproj; } g_ip_st;   // debug: contagens a cada ~5 s
 static int pair_alloc(void) {
     g_ip_a = malloc(sizeof(int) * REC_CAP); g_ip_tc = malloc(sizeof(int) * REC_CAP); g_ip_col = malloc(sizeof(int) * REC_CAP);
     g_ip_reproj = malloc(sizeof *g_ip_reproj * REC_CAP);
@@ -3932,12 +3933,45 @@ static void pair_prepare(void) {
                 if (ip_map_get(&g_map_bad, bg0, bg1) >= 0) { g_ip_a[i] = -1; g_ip_why[i] = IP_W_OBJ; }
             }
     if (g_ip_reproj && g_cam_prev.valid && g_cam_show.valid && cam_cut == 0) {
-        int mode = 0, nv = 0, vi[4] = { 0 };
+        ip_map_clear(&g_map_bad);
+        int mode = 0, nv = 0, vi[4] = { 0 }, strip_b0 = -1;
         for (int i = 0; i < nb; i++) {
             unsigned op = B[i].op & ~(unsigned)GR_RAW;
             if (op == GR_CLEAR && B[i].u[0] == 0x0100u) break;   // HUD a partir daqui: não reprojetar
-            if (op == GR_BEGIN) { mode = (int)B[i].u[0]; nv = 0; continue; }
-            if (op == GR_END) { mode = 0; nv = 0; continue; }
+            if (op == GR_BEGIN) { mode = (int)B[i].u[0]; nv = 0; strip_b0 = (mode == 5 || mode == 6) ? i + 1 : -1; continue; }
+            if (op == GR_END) {
+                if ((mode == 5 || mode == 6) && strip_b0 >= 0) {
+                    int has_unpaired = 0, all_ok = 1;
+                    for (int k = strip_b0; k < i; k++) {
+                        if ((B[k].op & ~(unsigned)GR_RAW) == GR_VERTEX && g_ip_a[k] == -1) { has_unpaired = 1; break; }
+                    }
+                    if (has_unpaired) {
+                        for (int k = strip_b0; k < i; k++) {
+                            if ((B[k].op & ~(unsigned)GR_RAW) != GR_VERTEX || g_ip_a[k] != -1) continue;
+                            float fb[3] = { (float)B[k].d[0], (float)B[k].d[1], (float)B[k].d[2] }, rp_v[3];
+                            if (ip_behind(fb[2], sent) ||
+                                !ws_reproject_edge(&g_cam_show, g_cam_show_K, &g_cam_prev, g_cam_prev_K, fb, 2.5f, 3000.0f, rp_v) ||
+                                ip_behind(rp_v[2], sent)) {
+                                all_ok = 0;
+                                break;
+                            }
+                            memcpy(g_ip_reproj[k], rp_v, sizeof rp_v);
+                        }
+                        if (all_ok) {
+                            for (int k = strip_b0; k < i; k++)
+                                if ((B[k].op & ~(unsigned)GR_RAW) == GR_VERTEX && g_ip_a[k] == -1) g_ip_a[k] = -2;
+                        } else {
+                            for (int k = strip_b0; k < i; k++) {
+                                if ((B[k].op & ~(unsigned)GR_RAW) == GR_VERTEX && B[k].u[2] && !(B[k].u[1] & IP_K0_SPRITE)) {
+                                    unsigned bg0, bg1; ip_bad_group(B[k].u[1], B[k].u[2] - 1, &bg0, &bg1);
+                                    ip_map_put(&g_map_bad, bg0, bg1, 1);
+                                }
+                            }
+                        }
+                    }
+                }
+                mode = 0; nv = 0; strip_b0 = -1; continue;
+            }
             if (op != GR_VERTEX || (mode != 4 && mode != 7)) continue;
             int need = mode == 4 ? 3 : 4;
             if (nv < need) vi[nv++] = i;
@@ -3952,9 +3986,9 @@ static void pair_prepare(void) {
                 int idx = vi[k];
                 if (g_ip_a[idx] != -1) continue;
                 float fb[3] = { (float)B[idx].d[0], (float)B[idx].d[1], (float)B[idx].d[2] };
-                if (!(fb[2] < -10.0f) || ip_behind(fb[2], sent) ||
-                    !ws_reproject_screen(&g_cam_show, g_cam_show_K, &g_cam_prev, g_cam_prev_K, fb, rp[k]) ||
-                    !(rp[k][2] < -10.0f) || ip_behind(rp[k][2], sent) || fabsf(rp[k][2] - fb[2]) >= 3000.0f) {
+                if (ip_behind(fb[2], sent) ||
+                    !ws_reproject_edge(&g_cam_show, g_cam_show_K, &g_cam_prev, g_cam_prev_K, fb, 2.5f, 3000.0f, rp[k]) ||
+                    ip_behind(rp[k][2], sent)) {
                     all_ok = 0;
                     break;
                 }
@@ -3965,6 +3999,22 @@ static void pair_prepare(void) {
                     if (g_ip_a[idx] != -1) continue;
                     memcpy(g_ip_reproj[idx], rp[k], sizeof rp[k]);
                     g_ip_a[idx] = -2;
+                }
+            } else {
+                for (int k = 0; k < need; k++) {
+                    int idx = vi[k];
+                    if (B[idx].u[2] && !(B[idx].u[1] & IP_K0_SPRITE)) {
+                        unsigned bg0, bg1; ip_bad_group(B[idx].u[1], B[idx].u[2] - 1, &bg0, &bg1);
+                        ip_map_put(&g_map_bad, bg0, bg1, 1);
+                    }
+                }
+            }
+        }
+        if (g_map_bad.n) {
+            for (int i = 0; i < nb; i++) {
+                if (g_ip_a[i] == -2 && B[i].u[2] && !(B[i].u[1] & IP_K0_SPRITE)) {
+                    unsigned bg0, bg1; ip_bad_group(B[i].u[1], B[i].u[2] - 1, &bg0, &bg1);
+                    if (ip_map_get(&g_map_bad, bg0, bg1) >= 0) g_ip_a[i] = -1;
                 }
             }
         }
@@ -3982,10 +4032,11 @@ static void pair_prepare(void) {
         int spr = B[i].op == GR_VERTEX && B[i].u[2] && (B[i].u[1] & IP_K0_SPRITE);
         g_ip_st.spr += spr;
         if (g_ip_a[i] >= 0 || g_ip_a[i] == -2) { g_ip_st.interp++; g_ip_st.spr_interp += spr; }
+        if (g_ip_a[i] == -2) g_ip_st.reproj++;
     }
     if (cfg.debug && g_ip_st.ticks >= 150) {
-        logf_("fps: em %ld ticks: %ld vertices, %ld com chave, %ld sem par, %ld invisiveis em A, %ld atras da camera, %ld com salto, %ld interpolados (%.1f%%), %ld objetos fora; sprites: %ld com chave, %ld interpolados; comandos por tick: max %ld de %d, %ld ticks cheios",
-              g_ip_st.ticks, g_ip_st.vtx, g_ip_st.keyed, g_ip_st.nopair, g_ip_st.inv, g_ip_st.behind, g_ip_st.jump, g_ip_st.interp,
+        logf_("fps: em %ld ticks: %ld vertices, %ld com chave, %ld sem par, %ld invisiveis em A, %ld atras da camera, %ld com salto, %ld interpolados (%ld reprojetados, %.1f%%), %ld objetos fora; sprites: %ld com chave, %ld interpolados; comandos por tick: max %ld de %d, %ld ticks cheios",
+              g_ip_st.ticks, g_ip_st.vtx, g_ip_st.keyed, g_ip_st.nopair, g_ip_st.inv, g_ip_st.behind, g_ip_st.jump, g_ip_st.interp, g_ip_st.reproj,
               g_ip_st.vtx ? 100.0 * g_ip_st.interp / g_ip_st.vtx : 0.0, g_ip_st.bad_objs, g_ip_st.spr, g_ip_st.spr_interp, g_ip_st.cmd_max, REC_CAP, g_rec_full);
         memset(&g_ip_st, 0, sizeof g_ip_st); g_rec_full = 0;
     }
@@ -7609,7 +7660,7 @@ static int m16_scan(void) {                           // uma tela com pacote est
         for (int k = 0; k < M16_PACKS; k++) {
             if (!packs[k]) continue;
             int named = 0;
-            for (int j = 0; j < n; j++) for (int i = 0; i < packs[k]->n; i++) if (gi[j].type == 4 && !strcmp(gi[j].name, packs[k]->it[i].name)) named++;
+            for (int j = 0; j < n; j++) for (int i = 0; i < packs[k]->n; i++) if (gi[j].type == 4 && menu_i18n_eq(gi[j].name, packs[k]->it[i].name)) named++;
             if (named >= packs[k]->n && nl++ < 5) logf_("%s: menu com os itens do pacote e outro item clicavel visivel (%d itens): desenho normal", g_m16p[k].dir, n);
         }
         return 0;

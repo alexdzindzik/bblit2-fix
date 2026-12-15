@@ -1,5 +1,6 @@
 // Tela "Vídeo" em 16:9: contas puras (ver vid16.h)
 #include "vid16.h"
+#include "menu_i18n.h"
 #include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
@@ -83,7 +84,7 @@ int v16_parse(const char *text, V16_LAYOUT *L) {
 }
 
 static int clickable(int type) { return type == 0 || type == 1 || type == 2 || type == 4 || type == 5 || type == 7; }
-static int named(const V16_GITEM *g, int type, const char *name) { return g->type == type && g->name && !strcmp(g->name, name); }
+static int named(const V16_GITEM *g, int type, const char *name) { return g->type == type && menu_i18n_eq(g->name, name); }
 
 int v16_match(const V16_LAYOUT *L, const V16_GITEM *g, int n, V16_SCREEN *S) {
     int used[96] = { 0 };

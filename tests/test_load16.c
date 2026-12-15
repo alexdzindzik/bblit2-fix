@@ -53,6 +53,15 @@ static void test_match_rejects_other_menus(void) {
     CHECK(l16_match(&L, three, 8, map, &list, arr) == 0);
     L16_GITEM hidden_list[7]; memcpy(hidden_list, load, sizeof load); hidden_list[4].visible = 0;
     CHECK(l16_match(&L, hidden_list, 7, map, &list, arr) == 0);
+    // Edicao internacional (EN, DE) casa botoes PT-BR do layout
+    L16_GITEM load_en[] = {
+        { 0, 0, 440, "Delete" }, { 3, 0, 20, "Select a savegame" }, { 4, 1, 355, "Load" },
+        { 4, 1, 375, "Back" }, { 7, 1, 96, "xxx" }, { 4, 1, 48, "xxx" }, { 4, 1, 332, "xxx" } };
+    CHECK(l16_match(&L, load_en, 7, map, &list, arr) == 1 && map[0] == 3 && map[1] == 0 && map[2] == 2);
+    L16_GITEM load_de[] = {
+        { 0, 1, 440, "L\xf6schen" }, { 3, 0, 20, "Spielstand" }, { 4, 1, 355, "Laden" },
+        { 4, 1, 375, "Zur\xfc" "ck" }, { 7, 1, 96, "xxx" }, { 4, 1, 48, "xxx" }, { 4, 1, 332, "xxx" } };
+    CHECK(l16_match(&L, load_de, 7, map, &list, arr) == 1 && map[0] == 3 && map[1] == 0 && map[2] == 2);
 }
 
 static void test_hit_matches_drawn_rects_at_several_sizes(void) {

@@ -220,7 +220,7 @@ With `debug=1` in `[fix]`, a few keys help compare: **Shift+F7** cycles lighting
 
 ## Optional packs (Brazilian version)
 
-The repository also has tools that build optional packs from your own game files: HD menus and illustrated 16:9 menus (`tools/hd_menu`), a HUD with medallions and a new menu font, and remastered level textures (`tools/hd_cena`). They were made and tested with the Brazilian release, and their documentation is in Portuguese. The illustrated 16:9 menus recognize the Brazilian menu pictures, so they do not show up with the international release. Without the packs, the game keeps the mod's built-in improvements listed above.
+The repository also has tools that build optional packs from your own game files: HD menus and illustrated 16:9 menus (`tools/hd_menu`), a HUD with medallions and a new menu font, and remastered level textures (`tools/hd_cena`). They were originally authored with Portuguese artwork/fonts. Since **v0.24**, the 16:9 menu matchers recognize all 7 languages of the international release (`menu16x9`, `carregar16x9`, `som16x9`, `video16x9`, `controles16x9`, plus `config16x9` when 4 buttons are active or when a custom 5-button pack includes `Language`). Without the packs, the game keeps the mod's built-in improvements listed above.
 
 ### Ready-made HD menus (optional)
 
@@ -230,14 +230,14 @@ If you would rather not build the menus with the scripts, there is a ready-made 
 - the main menu, Configuration, Sound, Video, Controls and Load Game screens in 16:9, with illustrated art;
 - the new lettering in the pause menu, inventory and hints (Lilita One font, OFL license), with the title ribbon and the carrot on the selected item.
 
-To install it, extract the `hd` folder into the game's `bin` folder, next to `dinput.dll`. It needs the mod 0.16 or newer and the Brazilian release of the game: with the international disc, the illustrated screens do not show. To go back to the previous menus, delete or rename the `hd` folder. The medallion HUD and the level textures are not in the pack.
+To install it, extract the `hd` folder into the game's `bin` folder, next to `dinput.dll`. It needs the mod 0.16 or newer: since **v0.24** it matches the 7 languages of the international release (`menu16x9`, `carregar16x9`, `som16x9`, `video16x9`, `controles16x9`, and `config16x9` when 4 buttons are active), though the ready-made v1 pack itself has Portuguese artwork painted on its BMPs and falls back to the 16:9 ring background on Settings when the 5th `Language` button is visible. To go back to the previous menus, delete or rename the `hd` folder. The medallion HUD and the level textures are not in the pack.
 
 The pictures in the pack were made from the game's own art, for use with the original game. That is why the pack is kept out of this repository.
 
 ## Known limitations
 
 - With `fps` above 30, the image is one tick (~33 ms) behind the game. The logic stays at 30 Hz: animations the game only advances every 2 ticks keep that pace.
-- When the camera turns fast, an object entering from the edge of the screen can jump for one tick.
+- When the camera turns fast, 3D objects entering from the screen edge are atomically reprojected in world space from the current tick to the previous tick's camera (since v0.24), eliminating the 1-tick jump on stationary or slow objects while preserving original engine triggers.
 - In split screen (2 players), the in-between frames are not interpolated.
 - The game's Video menu color adjustment (hue, saturation, brightness) applies to the 3D scene; the HUD and menus keep the original colors.
 - DLSS and ray tracing do not apply: the game uses OpenGL 1.x and projects the geometry on the CPU, like the PlayStation; the graphics card only gets 2D triangles.

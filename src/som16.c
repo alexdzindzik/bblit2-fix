@@ -1,5 +1,6 @@
 // Tela "Som" em 16:9: contas puras (ver som16.h)
 #include "som16.h"
+#include "menu_i18n.h"
 #include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
@@ -66,7 +67,7 @@ int s16_match(const S16_LAYOUT *L, const S16_GITEM *g, int n, int bar[2], int mi
     for (int b = 0; b < 2; b++) {
         bar[b] = minus[b] = plus[b] = -1;
         for (int i = 0; i < n; i++)
-            if (g[i].type == 2 && g[i].visible && g[i].name && !strcmp(g[i].name, L->bar[b].name)) { bar[b] = i; break; }
+            if (g[i].type == 2 && g[i].visible && menu_i18n_eq(g[i].name, L->bar[b].name)) { bar[b] = i; break; }
         if (bar[b] < 0) return 0;
         used[bar[b]] = 1;
         for (int i = 0; i < n; i++) {
@@ -79,7 +80,7 @@ int s16_match(const S16_LAYOUT *L, const S16_GITEM *g, int n, int bar[2], int mi
     }
     *back = -1;
     for (int i = 0; i < n; i++)
-        if (g[i].type == 4 && g[i].visible && g[i].name && !strcmp(g[i].name, L->back.name)) { *back = i; break; }
+        if (g[i].type == 4 && g[i].visible && menu_i18n_eq(g[i].name, L->back.name)) { *back = i; break; }
     if (*back < 0) return 0;
     used[*back] = 1;
     for (int i = 0; i < n; i++) if (!used[i] && g[i].visible && clickable(g[i].type)) return 0;

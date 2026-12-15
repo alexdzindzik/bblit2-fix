@@ -107,6 +107,39 @@ int main(void) {
     float behind[3] = { 10.0f, 10.0f, -1.5f };
     CHECK(ws_reproject_screen(&camB, 400.0f, &camA, 400.0f, behind, scrA) == 0);
 
+    // 6. ws_reproject_edge: objeto na borda em B entra vindo de fora do frustum de A (giro de 15 deg)
+    int posE[3] = { 1000, 0, 2000 };
+    WS_CAM camEA, camEB, camEMid;
+    build_level_cam(0.0f, posE, r, o, 3.75f, 6.0f);
+    CHECK(ws_cam_extract(r, o, &camEA) == 1);
+    build_level_cam(15.0f, posE, r, o, 3.75f, 6.0f);
+    CHECK(ws_cam_extract(r, o, &camEB) == 1);
+    CHECK(ws_cam_lerp(&camEA, &camEB, 0.5f, &camEMid) == 1);
+    float wobj[3] = { -200.0f, 0.0f, 3200.0f }, vA[3], vB[3], vMid[3], pA_ref[3], pB_edge[3], pMid_ref[3], rp_edge[3];
+    ws_world_to_view_pos(&camEA, wobj, vA);
+    ws_world_to_view_pos(&camEB, wobj, vB);
+    ws_world_to_view_pos(&camEMid, wobj, vMid);
+    CHECK(ws_project_view(vA, 400.0f, camEA.sx_eff, camEA.sy_eff, camEA.sz_eff, pA_ref) == 1);
+    CHECK(ws_project_view(vB, 400.0f, camEB.sx_eff, camEB.sy_eff, camEB.sz_eff, pB_edge) == 1);
+    CHECK(ws_project_view(vMid, 400.0f, camEMid.sx_eff, camEMid.sy_eff, camEMid.sz_eff, pMid_ref) == 1);
+    CHECK(ws_reproject_edge(&camEB, 400.0f, &camEA, 400.0f, pB_edge, 2.5f, 3000.0f, rp_edge) == 1);
+    CHECK(nearf(rp_edge[0], pA_ref[0], 1.0f) && nearf(rp_edge[1], pA_ref[1], 1.0f) && nearf(rp_edge[2], pA_ref[2], 1.0f));
+    float dA_edge = -rp_edge[2], dB_edge = -pB_edge[2], dLerp = 0.5f * dA_edge + 0.5f * dB_edge;
+    float pHalf[3] = {
+        (0.5f * rp_edge[0] * dA_edge + 0.5f * pB_edge[0] * dB_edge) / dLerp,
+        (0.5f * rp_edge[1] * dA_edge + 0.5f * pB_edge[1] * dB_edge) / dLerp,
+        -dLerp
+    };
+    CHECK(nearf(pHalf[0], pMid_ref[0], 20.0f) && nearf(pHalf[2], pMid_ref[2], 20.0f));
+    CHECK(fabsf(pHalf[0] - pMid_ref[0]) < 0.05f * fabsf(pB_edge[0] - pA_ref[0]));
+
+    // Profundidade perto da camera (-5) aceita com z_min=2.5; sprites (0) e z=-2 rejeitados; salto excessivo rejeitado
+    float near_ok[3] = { 10.0f, -5.0f, -5.0f }, spr0[3] = { 10.0f, 10.0f, 0.0f }, spr2[3] = { 10.0f, 10.0f, -2.0f }, rp_fail[3];
+    CHECK(ws_reproject_edge(&camEB, 400.0f, &camEA, 400.0f, near_ok, 2.5f, 3000.0f, rp_fail) == 1);
+    CHECK(ws_reproject_edge(&camEB, 400.0f, &camEA, 400.0f, spr0, 2.5f, 3000.0f, rp_fail) == 0);
+    CHECK(ws_reproject_edge(&camEB, 400.0f, &camEA, 400.0f, spr2, 2.5f, 3000.0f, rp_fail) == 0);
+    CHECK(ws_reproject_edge(&camEB, 400.0f, &camEA, 400.0f, pB_edge, 2.5f, 1.0f, rp_fail) == 0);
+
     printf("test_worldspace: %d/%d verificacoes ok\n", g_run - g_fail, g_run);
     return g_fail != 0;
 }
