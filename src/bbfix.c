@@ -72,8 +72,8 @@ static unsigned ga_map(unsigned a) {
 
 // ---------------------------------------------------------------- config / log
 static struct {
-    int enabled, log_gl, aspect, msaa, vsync, xinput, unlock_joy, a_enter, deadzone, cam_stick, swap_ab, language, game_res, background, debug, inv_stick, inv_trig, draw_dist, ssaa, mipmaps, aniso, actor_dist, auto_quality, lod_dist, force_gl, dump_tex, hd_tex, pad_prompts, menu_fill, hires_menu, menu_pad, menu_hd, center_menus, hud_hd, hud_shadow, hud_show_fps, fps, fps_jump, toon_outline, toon_width, toon_strength, toon_volume, toon_rim, toon_bounce, video_scene, keep_logs, hd_scene, stable_brightness, model_fix, analog_stick, analog_deadzone, analog_curve, rumble, terrain_max_lod, fov, cam_analog, cam_deadzone, cam_sens, cam_curve, cam_vert, cam_inv_y, force_aob, light_on, light_sun_azim, light_sun_elev, light_sun_str, light_shadows, light_sm_res, light_sm_radius, light_spec, light_fog, light_fog_start, light_fog_end, light_scenery_sh, light_emis, light_water, light_gold, double_sided_models, light_preset, light_hide_blob, light_gfog_start, light_gfog_end, light_gfog_density;
-} cfg = { 1, 1, 2, 4, 1, 1, 0, 1, 30, 1, 0, -1, 1, 1, 0, 1, 1, 400, 2, 1, 16, 200, 1, 400, 1, 0, 1, 2, 1, 1, 1, 1, 1, 1, 45, 0, 0, 500, 1, 2, 85, 60, 30, 40, 1, 30, 1, 1, 1, 1, 15, 135, 100, 1, 100, 1, 15, 110, 140, 1, 0, 0, 1, 225, 48, 70, 70, 2048, 1800, 30, 35, 2400, 16000, 0, 65, 60, 40, 1, 0, 1, 0, 0, 0 };
+    int enabled, log_gl, aspect, msaa, vsync, xinput, unlock_joy, a_enter, deadzone, cam_stick, swap_ab, language, game_res, background, borderless, monitor, debug, inv_stick, inv_trig, draw_dist, ssaa, mipmaps, aniso, actor_dist, auto_quality, lod_dist, force_gl, dump_tex, hd_tex, pad_prompts, menu_fill, hires_menu, menu_pad, menu_hd, center_menus, hud_hd, hud_shadow, hud_show_fps, fps, fps_jump, toon_outline, toon_width, toon_strength, toon_volume, toon_rim, toon_bounce, video_scene, keep_logs, hd_scene, stable_brightness, model_fix, analog_stick, analog_deadzone, analog_curve, rumble, terrain_max_lod, fov, cam_analog, cam_deadzone, cam_sens, cam_curve, cam_vert, cam_inv_y, force_aob, light_on, light_sun_azim, light_sun_elev, light_sun_str, light_shadows, light_sm_res, light_sm_radius, light_spec, light_fog, light_fog_start, light_fog_end, light_scenery_sh, light_emis, light_water, light_gold, double_sided_models, light_preset, light_hide_blob, light_gfog_start, light_gfog_end, light_gfog_density;
+} cfg = { 1, 1, 2, 4, 1, 1, 0, 1, 30, 1, 0, -1, 1, 1, 1, 0, 0, 1, 1, 400, 2, 1, 16, 200, 1, 400, 1, 0, 1, 2, 1, 1, 1, 1, 1, 1, 45, 0, 0, 500, 1, 2, 85, 60, 30, 40, 1, 30, 1, 1, 1, 1, 15, 135, 100, 1, 100, 1, 15, 110, 140, 1, 0, 0, 1, 225, 48, 70, 70, 2048, 1800, 30, 35, 2400, 16000, 0, 65, 60, 40, 1, 0, 1, 0, 0, 0 };
 static int g_scene_rec;   // [fix] scene_rec=1: diagnóstico das cenas (quadros e fala no log), só para testes
 static int g_scene_fade = 1;   // [video] scene_fade=1: cenas fecham e abrem em 1 s, como no PS1, e a fala termina
 // pós-processamento [postfx]: valores em %
@@ -196,6 +196,9 @@ static void load_config(void) {
     cfg.language  = ini_int("game", "language", -1);
     cfg.game_res  = ini_int("video", "native_res", 1);
     cfg.background = ini_int("video", "background", 1);
+    cfg.borderless = ini_int("video", "borderless", 1) != 0;
+    cfg.monitor   = ini_int("video", "monitor", 0);
+    if (cfg.monitor < 0) cfg.monitor = 0; else if (cfg.monitor > 8) cfg.monitor = 8;
     cfg.debug     = ini_int("fix", "debug", 0);
     cfg.force_aob = ini_int("fix", "force_aob", 0) != 0;
     g_scene_rec   = ini_int("fix", "scene_rec", 0);
@@ -488,14 +491,71 @@ static HWND g_hwnd;
 static int g_gw = 640, g_gh = 480;  // tamanho que o jogo pensa ter
 static int g_winw, g_winh;          // tamanho real da área de desenho
 static int g_vx, g_vy, g_vw, g_vh;  // retângulo da imagem dentro dela
-static RECT g_mon;                  // monitor da janela
+static RECT g_mon, g_mon_work;      // monitor e area util da janela
 static int g_nat_w, g_nat_h;        // resolução 4:3 nativa
 
+typedef struct {
+    RECT rc, work;
+    int hz, primary;
+} MON_INFO;
+static MON_INFO g_mons[8];
+static int g_mon_count;
+
+static BOOL CALLBACK enum_mon_cb(HMONITOR m, HDC hdc, LPRECT pr, LPARAM lp) {
+    (void)hdc; (void)pr; (void)lp;
+    if (g_mon_count >= 8) return FALSE;
+    MONITORINFOEXA mi;
+    memset(&mi, 0, sizeof mi);
+    mi.cbSize = sizeof mi;
+    if (!GetMonitorInfoA(m, (LPMONITORINFO)&mi)) return TRUE;
+    MON_INFO *dst = &g_mons[g_mon_count++];
+    dst->rc = mi.rcMonitor;
+    dst->work = mi.rcWork;
+    dst->primary = (mi.dwFlags & MONITORINFOF_PRIMARY) != 0;
+    dst->hz = 0;
+    DEVMODEA dm;
+    memset(&dm, 0, sizeof dm);
+    dm.dmSize = sizeof dm;
+    if (EnumDisplaySettingsA(mi.szDevice, ENUM_CURRENT_SETTINGS, &dm)) dst->hz = (int)dm.dmDisplayFrequency;
+    return TRUE;
+}
+
+static void enum_monitors(void) {
+    g_mon_count = 0;
+    EnumDisplayMonitors(NULL, NULL, enum_mon_cb, 0);
+    for (int i = 0; i < g_mon_count - 1; i++) {
+        for (int j = i + 1; j < g_mon_count; j++) {
+            int swap_ij = 0;
+            if (g_mons[j].primary && !g_mons[i].primary) swap_ij = 1;
+            else if (g_mons[i].primary == g_mons[j].primary && g_mons[j].rc.left < g_mons[i].rc.left) swap_ij = 1;
+            if (swap_ij) {
+                MON_INFO tmp = g_mons[i]; g_mons[i] = g_mons[j]; g_mons[j] = tmp;
+            }
+        }
+    }
+}
+
 static void monitor_rect(void) {
+    if (!g_mon_count) enum_monitors();
+    if (cfg.monitor >= 1 && cfg.monitor <= g_mon_count) {
+        const MON_INFO *mi = &g_mons[cfg.monitor - 1];
+        g_mon = mi->rc;
+        g_mon_work = mi->work;
+        if (mi->hz > 0) g_monitor_hz = mi->hz;
+        return;
+    }
     HMONITOR m = MonitorFromWindow(g_hwnd, MONITOR_DEFAULTTOPRIMARY);
-    MONITORINFO mi; mi.cbSize = sizeof mi;
-    if (m && GetMonitorInfoA(m, &mi)) g_mon = mi.rcMonitor;
-    else SetRect(&g_mon, 0, 0, GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN));
+    MONITORINFOEXA mi; memset(&mi, 0, sizeof mi); mi.cbSize = sizeof mi;
+    if (m && GetMonitorInfoA(m, (LPMONITORINFO)&mi)) {
+        g_mon = mi.rcMonitor;
+        g_mon_work = mi.rcWork;
+        DEVMODEA dm; memset(&dm, 0, sizeof dm); dm.dmSize = sizeof dm;
+        if (EnumDisplaySettingsA(mi.szDevice, ENUM_CURRENT_SETTINGS, &dm) && dm.dmDisplayFrequency > 0)
+            g_monitor_hz = (int)dm.dmDisplayFrequency;
+    } else {
+        SetRect(&g_mon, 0, 0, GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN));
+        g_mon_work = g_mon;
+    }
 }
 
 static int g_gl_on;      // há contexto OpenGL ativo na janela: o GL é quem mostra a imagem
@@ -536,9 +596,33 @@ static int is_game_wnd(HWND w) { return g_hwnd && w == g_hwnd; }
 static void fit_window(void) {
     if (!g_hwnd) return;
     monitor_rect();
-    SetWindowLongA(g_hwnd, GWL_STYLE, (GetWindowLongA(g_hwnd, GWL_STYLE) & ~(WS_CAPTION | WS_THICKFRAME | WS_BORDER | WS_DLGFRAME)) | WS_POPUP);
-    SetWindowPos(g_hwnd, NULL, g_mon.left, g_mon.top, g_mon.right - g_mon.left, g_mon.bottom - g_mon.top,
-                 SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+    LONG style = GetWindowLongA(g_hwnd, GWL_STYLE);
+    if (cfg.borderless) {
+        style = (style & ~(WS_CAPTION | WS_THICKFRAME | WS_BORDER | WS_DLGFRAME | WS_MAXIMIZEBOX | WS_MINIMIZEBOX | WS_SYSMENU)) | WS_POPUP | WS_VISIBLE;
+        SetWindowLongA(g_hwnd, GWL_STYLE, style);
+        SetWindowPos(g_hwnd, NULL, g_mon.left, g_mon.top, g_mon.right - g_mon.left, g_mon.bottom - g_mon.top,
+                     SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+    } else {
+        style = (style & ~(WS_POPUP | WS_BORDER)) | WS_OVERLAPPEDWINDOW | WS_VISIBLE;
+        SetWindowLongA(g_hwnd, GWL_STYLE, style);
+        int ww = g_mon_work.right - g_mon_work.left;
+        int wh = g_mon_work.bottom - g_mon_work.top;
+        if (ww <= 0 || wh <= 0) { ww = g_mon.right - g_mon.left; wh = g_mon.bottom - g_mon.top; }
+        int cw = (int)(ww * 0.82);
+        int ch = (cw * 9 + 8) / 16;
+        if (ch > (int)(wh * 0.84)) {
+            ch = (int)(wh * 0.84);
+            cw = (ch * 16 + 4) / 9;
+        }
+        if (cw < 640) cw = 640;
+        if (ch < 480) ch = 480;
+        RECT wr = { 0, 0, cw, ch };
+        AdjustWindowRectEx(&wr, (DWORD)style, FALSE, (DWORD)GetWindowLongA(g_hwnd, GWL_EXSTYLE));
+        int ox = wr.right - wr.left, oy = wr.bottom - wr.top;
+        int wx = g_mon_work.left + (ww - ox) / 2;
+        int wy = g_mon_work.top + (wh - oy) / 2;
+        SetWindowPos(g_hwnd, NULL, wx, wy, ox, oy, SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+    }
     update_rect();
 }
 static void paint_black(void) {
@@ -1380,15 +1464,17 @@ static void fbo_free(void) {
 // Cria a imagem interna. Se a placa recusar (memória, limites), tenta algo mais leve: supersampling menor,
 // depois MSAA menor, até desligar. Monitores 4K ficam sem supersampling (já são nítidos, e seria pesado demais).
 static int va_keeps_fbo(void); static int g_va_nofbo;   // o passe do menu Video precisa do FBO (ver va_decide)
+static int g_fbo_winw, g_fbo_winh;
 static void fbo_setup(HGLRC rc) {
     if (rc == g_fbo_rc) fbo_free();
     else { g_fbo = g_res = 0; memset(g_rb, 0, sizeof g_rb); memset(g_fx_fb, 0, sizeof g_fx_fb); memset(g_fx_tex, 0, sizeof g_fx_tex); g_fx_ok = 0; toon_forget(); va_forget(); }
-    g_S = 1; g_fbo_ok = 0; g_fbo_rc = NULL;
+    g_S = 1; g_fbo_ok = 0; g_fbo_rc = NULL; g_fbo_winw = 0; g_fbo_winh = 0;
     load_gl_ext();
     if ((cfg.msaa < 2 && cfg.ssaa < 2 && !fx.on && !toon_pre_on() && !va_keeps_fbo()) || !x_BlitFramebuffer) { g_fbo_rc = rc; return; }
     update_rect();
     if (!g_winw || !g_winh) return;                 // janela ainda sem tamanho: tenta de novo depois
     g_fbo_rc = rc;
+    g_fbo_winw = g_winw; g_fbo_winh = g_winh;
     GLint maxs = 0; glGetIntegerv(GL_MAX_SAMPLES_EXT, &maxs);
     GLint maxrb = 0; glGetIntegerv(0x84E8 /* GL_MAX_RENDERBUFFER_SIZE */, &maxrb);
     int samples = cfg.msaa < 2 ? 0 : (cfg.msaa > maxs ? maxs : cfg.msaa);
@@ -1445,7 +1531,11 @@ static void fbo_present(void) {
     if (sc) glEnable(GL_SCISSOR_TEST);
 }
 static void fbo_rebind(void) {
-    if (g_fbo_ok && wglGetCurrentContext() == g_fbo_rc) x_BindFramebuffer(GL_FRAMEBUFFER_EXT, g_fbo);
+    if (g_fbo_ok && wglGetCurrentContext() == g_fbo_rc) {
+        if (g_winw > 0 && g_winh > 0 && (g_winw != g_fbo_winw || g_winh != g_fbo_winh))
+            fbo_setup(g_fbo_rc);
+        if (g_fbo_ok) x_BindFramebuffer(GL_FRAMEBUFFER_EXT, g_fbo);
+    }
 }
 
 // ---------------------------------------------------------------- 0.15: menu Vídeo no fim da cena
@@ -1838,13 +1928,17 @@ static void shot_save(const char *suffix) {
         snprintf(path, sizeof path, "%s.bmp", g_shot_base);
     }
     FILE *f = fopen(path, "wb");
+    int saved_ok = 0;
     if (f) {
         BITMAPFILEHEADER fh = { 0x4d42, 0, 0, 0, sizeof(BITMAPFILEHEADER) + sizeof(BITMAPINFOHEADER) };
         BITMAPINFOHEADER ih = { sizeof ih, w, h, 1, 24, BI_RGB, (DWORD)stride * h, 2835, 2835, 0, 0 };
         fh.bfSize = fh.bfOffBits + ih.biSizeImage;
         fwrite(&fh, sizeof fh, 1, f); fwrite(&ih, sizeof ih, 1, f); fwrite(px, 1, (size_t)stride * h, f); fclose(f);
         logf_("captura: %s (%dx%d)", path, w, h);
+        saved_ok = 1;
     }
+    if (saved_ok && !*suffix && g_gl_on && !g_photo_hide_hud)
+        ov_set_toast(&g_ov, "Captura salva em capturas\\", 1, GetTickCount());
     if (cfg.debug && !*suffix && g_rec_ok && !g_show.overflow && g_show.n > 0) {   // debug: comandos do quadro (cena.bin)
         snprintf(path, sizeof path, "%s\\cena.bin", dir);
         if ((f = fopen(path, "wb")) != NULL) {
@@ -2830,6 +2924,7 @@ static void cena_sync(void) {
     QueryPerformanceCounter(&t1);
     logf_("Ctrl+F12: cenario com as texturas %s (%d trocadas, %d sem BMP, %.0f ms)", g_cena_on ? "novas" : "originais",
           done, miss, (double)(t1.QuadPart - t0.QuadPart) * 1000.0 / (double)fq.QuadPart);
+    ov_set_toast(&g_ov, g_cena_on ? "Texturas HD do cenario: LIGADAS" : "Texturas do cenario: ORIGINAIS", g_cena_on, GetTickCount());
 }
 // envia a versão HD (xBR) ou o ícone do controle no lugar da textura, se ela estiver na lista; 1 = enviou
 static int hd_replace(GLenum t, GLint ifmt, int w, int h, const DWORD *rgba, unsigned long long hs, GLuint name) {
@@ -2943,7 +3038,7 @@ static void tr_emis_reset(int del_tex) {
     }
     memset(g_tr_emis_tex, 0, sizeof g_tr_emis_tex);
     memset(g_tr_emis_tried, 0, sizeof g_tr_emis_tried);
-    memset(g_tr_emis_by_name, 0, sizeof g_tr_emis_by_name);
+    if (!del_tex) memset(g_tr_emis_by_name, 0, sizeof g_tr_emis_by_name);
 }
 static GLuint tr_emis_load(int slot) {
     if (slot < 0 || slot >= LIGHT_TR_EMIS_COUNT) return 0;
@@ -4504,6 +4599,7 @@ static void light_keys(void) {
     } else {
         g_light_off = !g_light_off;
         logf_("F7: iluminacao cartoon %s", g_light_off ? "DESLIGADA (comparacao)" : "LIGADA");
+        ov_set_toast(&g_ov, g_light_off ? "Iluminacao Cartoon: DESLIGADA" : "Iluminacao Cartoon: LIGADA", !g_light_off, GetTickCount());
     }
 }
 static void light_shadow_pass(int n, const WS_CAM *cam, float K, const LIGHT_FRAME *lf) {
@@ -4786,7 +4882,13 @@ static void light_tr_emis_pass(int n, const GLint vr[4], int scene, const LIGHT_
     int has = 0;
     for (int i = 0; i < n; i++) {
         const TOON_TRI *t = &g_toon_tri[i];
-        if (t->tex < sizeof g_tr_emis_by_name && g_tr_emis_by_name[t->tex] > 0) { has = 1; break; }
+        if (t->tex < sizeof g_tr_emis_by_name && g_tr_emis_by_name[t->tex] > 0) {
+            unsigned char sp1 = g_tr_emis_by_name[t->tex];
+            if (sp1 <= LIGHT_TR_EMIS_COUNT) {
+                if (!g_tr_emis_tex[sp1 - 1]) tr_emis_load(sp1 - 1);
+                if (g_tr_emis_tex[sp1 - 1]) has = 1;
+            }
+        }
     }
     if (!has) return;
 
@@ -5897,7 +5999,12 @@ static BOOL WINAPI h_SetWindowPos(HWND w, HWND after, int x, int y, int cx, int 
     if (!(fl & SWP_NOSIZE) && cx > 0 && cy > 0) { g_gw = cx; g_gh = cy; }
     monitor_rect();
     if (cfg.background && after == HWND_TOPMOST) after = HWND_TOP;
-    BOOL r = r_SetWindowPos(w, after, g_mon.left, g_mon.top, g_mon.right - g_mon.left, g_mon.bottom - g_mon.top, fl & ~(SWP_NOSIZE | SWP_NOMOVE));
+    BOOL r;
+    if (cfg.borderless) {
+        r = r_SetWindowPos(w, after, g_mon.left, g_mon.top, g_mon.right - g_mon.left, g_mon.bottom - g_mon.top, fl & ~(SWP_NOSIZE | SWP_NOMOVE));
+    } else {
+        r = r_SetWindowPos(w, after, 0, 0, 0, 0, fl | SWP_NOSIZE | SWP_NOMOVE);
+    }
     update_rect();
     return r;
 }
@@ -9680,6 +9787,7 @@ static void ov_pull_cfg(OV_VALUES *v) {
     v->val[OV_TOON_BOUNCE]      = cfg.toon_bounce;
     v->val[OV_FX_ON]            = fx.on ? 1 : 0;
     v->val[OV_FX_BLOOM]         = fx.bloom;
+    v->val[OV_FX_BLOOM_THR]     = fx.threshold;
     v->val[OV_FX_SHARPEN]       = fx.sharpen;
     v->val[OV_FX_SATURATION]    = fx.saturation;
     v->val[OV_FX_CONTRAST]      = fx.contrast;
@@ -9703,6 +9811,8 @@ static void ov_pull_cfg(OV_VALUES *v) {
     v->val[OV_SYS_FPS]          = g_fps_ini;
     v->val[OV_SYS_HUD_SHADOW]   = cfg.hud_shadow;
     v->val[OV_SYS_DOUBLE_SIDED] = cfg.double_sided_models ? 1 : 0;
+    v->val[OV_SYS_BORDERLESS]   = cfg.borderless ? 1 : 0;
+    v->val[OV_SYS_MONITOR]      = cfg.monitor;
     v->val[OV_SYS_PHOTO_HUD]    = g_photo_hide_hud ? 1 : 0;
     v->val[OV_SYS_PHOTO_FREEZE] = g_photo_freeze ? 1 : 0;
     ov_clamp_values(v);
@@ -9773,6 +9883,7 @@ static void ov_push_cfg(const OV_VALUES *v) {
     }
     fx.on         = want_fx;
     fx.bloom      = v->val[OV_FX_BLOOM];
+    fx.threshold  = v->val[OV_FX_BLOOM_THR];
     fx.sharpen    = v->val[OV_FX_SHARPEN];
     fx.saturation = v->val[OV_FX_SATURATION];
     fx.contrast   = v->val[OV_FX_CONTRAST];
@@ -9797,6 +9908,29 @@ static void ov_push_cfg(const OV_VALUES *v) {
     apply_fps_live(v->val[OV_SYS_FPS]);
     cfg.hud_shadow      = v->val[OV_SYS_HUD_SHADOW];
     cfg.double_sided_models = v->val[OV_SYS_DOUBLE_SIDED] ? 1 : 0;
+    int new_bd = v->val[OV_SYS_BORDERLESS] ? 1 : 0;
+    int new_mon = v->val[OV_SYS_MONITOR];
+    if (new_bd != cfg.borderless || new_mon != cfg.monitor) {
+        int bd_chg = (new_bd != cfg.borderless);
+        cfg.borderless = new_bd;
+        cfg.monitor = new_mon;
+        enum_monitors();
+        g_ov.monitor_count = g_mon_count > 0 ? g_mon_count : 1;
+        if (cfg.monitor > g_ov.monitor_count) cfg.monitor = g_ov.monitor_count;
+        fit_window();
+        if (g_gl_on && g_fbo_rc && g_fbo_rc == wglGetCurrentContext()) fbo_setup(g_fbo_rc);
+        DWORD now_t = GetTickCount();
+        if (bd_chg) {
+            logf_("video: modo %s", cfg.borderless ? "tela sem bordas" : "janela");
+            ov_set_toast(&g_ov, cfg.borderless ? "Tela Sem Bordas: LIGADA" : "Modo Janela", 1, now_t);
+        } else {
+            char mbuf[64];
+            if (cfg.monitor == 0) snprintf(mbuf, sizeof mbuf, "Monitor: Auto (%dx%d)", (int)(g_mon.right - g_mon.left), (int)(g_mon.bottom - g_mon.top));
+            else snprintf(mbuf, sizeof mbuf, "Monitor %d (%dx%d)", cfg.monitor, (int)(g_mon.right - g_mon.left), (int)(g_mon.bottom - g_mon.top));
+            logf_("video: %s", mbuf);
+            ov_set_toast(&g_ov, mbuf, 1, now_t);
+        }
+    }
     int nhud = v->val[OV_SYS_PHOTO_HUD] ? 1 : 0;
     if (nhud != g_photo_hide_hud) {
         g_photo_hide_hud = nhud;
@@ -9965,10 +10099,13 @@ static void ov_frame(void) {
     HGLRC rc = wglGetCurrentContext();
     if (!g_gl_on || !rc || g_winw <= 0 || g_winh <= 0) return;
     if (!g_ov_init_done) {
+        enum_monitors();
         ov_init(&g_ov);
+        g_ov.monitor_count = g_mon_count > 0 ? g_mon_count : 1;
         ov_pull_cfg(&g_ov_val);
         g_ov_init_done = 1;
     }
+    if (g_mon_count > 0) g_ov.monitor_count = g_mon_count;
 
     float sc = (float)g_winh / 1080.0f;
     if (sc < 0.72f) sc = 0.72f;
@@ -9993,6 +10130,7 @@ static void ov_frame(void) {
         if (d_f6 && !prev_f6 && !g_ov.open) {
             g_photo_hide_hud = !g_photo_hide_hud;
             logf_("F6: modo foto (HUD %s)", g_photo_hide_hud ? "OCULTO" : "visivel");
+            if (!g_photo_hide_hud) ov_set_toast(&g_ov, "Modo Foto: HUD visivel", 1, now);
         }
         prev_f6 = d_f6;
 
@@ -10037,7 +10175,8 @@ static void ov_frame(void) {
     if (act.changed) ov_push_cfg(&g_ov_val);
     if (act.save_ini) ov_save_ini(&g_ov_val, now);
     int show_fps = cfg.hud_show_fps && !g_photo_hide_hud && g_ov_fps.ready;
-    if (!g_ov.open && !show_fps) return;
+    int show_toast = !g_ov.open && !g_photo_hide_hud && g_ov.toast[0] && g_ov.toast_until != 0 && (int)(g_ov.toast_until - now) > 0;
+    if (!g_ov.open && !show_fps && !show_toast) return;
 
     GLint fb = 0, tex0 = 0;
     if (x_BindFramebuffer) {
@@ -10084,6 +10223,23 @@ static void ov_frame(void) {
                 tsc_sm, cr, cg, cb, 1.0f, fbuf);
     }
 
+    if (show_toast) {
+        int rem_ms = (int)(g_ov.toast_until - now);
+        float alpha = rem_ms < 400 ? (float)rem_ms / 400.0f : 1.0f;
+        if (alpha < 0.0f) alpha = 0.0f; else if (alpha > 1.0f) alpha = 1.0f;
+        float tw = ov_text_width(g_ov.toast, tsc_sm) + 22.0f * sc;
+        float th = 26.0f * sc;
+        float tx = (float)g_winw - tw - 16.0f * sc;
+        float ty = show_fps ? (12.0f * sc + 26.0f * sc + 8.0f * sc) : (12.0f * sc);
+        float br = g_ov.toast_ok ? 0.24f : 0.96f;
+        float bg = g_ov.toast_ok ? 0.86f : 0.72f;
+        float bb = g_ov.toast_ok ? 0.48f : 0.22f;
+        ov_rect(tx, ty, tw, th, 0.04f, 0.06f, 0.10f, 0.80f * alpha);
+        ov_border(tx, ty, tw, th, 1.0f, br, bg, bb, 0.75f * alpha);
+        ov_text(tx + 11.0f * sc, ty + (th - g_ov_line_h * tsc_sm) * 0.5f,
+                tsc_sm, 0.96f, 0.98f, 1.0f, alpha, g_ov.toast);
+    }
+
     if (g_ov.open) {
     float pw = (float)g_winw * 0.37f;
     if (pw < 520.0f * sc) pw = 520.0f * sc;
@@ -10100,6 +10256,21 @@ static void ov_frame(void) {
     ov_rect(px + 2.0f, py + 2.0f, pw - 4.0f, 56.0f * sc, 0.08f, 0.13f, 0.22f, 0.94f);
     ov_text(px + pad, py + 9.0f * sc, tsc_big, 1.0f, 0.83f, 0.28f, 1.0f, "BBLIT2 FIX  v" FIX_VERSION);
     ov_text(px + pad, py + 34.0f * sc, tsc_sm, 0.74f, 0.84f, 0.96f, 0.92f, "MENU AO VIVO   [Select+Start / Insert / F1]");
+    {
+        int era_id = (int)g_cur_era;
+        float ec[3];
+        ov_era_badge_color(era_id, ec);
+        char ebuf[36];
+        snprintf(ebuf, sizeof ebuf, "ERA: %s", light_era_name(era_id));
+        float ew = ov_text_width(ebuf, tsc_sm) + 18.0f * sc;
+        float eh = 22.0f * sc;
+        float ex = px + pw - pad - ew;
+        float ey = py + 10.0f * sc;
+        ov_rect(ex, ey, ew, eh, ec[0] * 0.22f, ec[1] * 0.22f, ec[2] * 0.22f, 0.90f);
+        ov_border(ex, ey, ew, eh, 1.0f, ec[0], ec[1], ec[2], 0.82f);
+        ov_text(ex + 9.0f * sc, ey + (eh - g_ov_line_h * tsc_sm) * 0.5f, tsc_sm,
+                ec[0], ec[1], ec[2], 1.0f, ebuf);
+    }
 
     /* Abas */
     float tab_y = py + 64.0f * sc, tab_h = 34.0f * sc;
@@ -10166,6 +10337,7 @@ static void ov_frame(void) {
             char inner[36], vbuf[48];
             if (it->id == OV_SYS_FPS) ov_format_fps_value(val, g_monitor_hz, inner, sizeof inner);
             else if (it->id == OV_LIGHT_PRESET) ov_format_light_preset(val, light_era_name((int)g_cur_era), inner, sizeof inner);
+            else if (it->id == OV_SYS_MONITOR) ov_format_monitor_value(val, g_ov.monitor_count, inner, sizeof inner);
             else ov_format_value(it, val, inner, sizeof inner);
             snprintf(vbuf, sizeof vbuf, "< %s >", inner);
             float vw = ov_text_width(vbuf, tsc_sm), vh = g_ov_line_h * tsc_sm;
