@@ -43,6 +43,12 @@ To uninstall, delete `dinput.dll` (and, if you like, `bblit2fix.ini` and `bblit2
 
 Since version 0.16, new features may ask more of the PC; the reference is the test PC (RTX 3080). On a weaker PC, turn off the heavier effects in the ini: `outline=0`, `volume=0`, `rim=0` and `bounce_light=0` in `[toon]`, and `supersampling=1` in `[video]`.
 
+## Video
+
+[![BBLIT2 Fix v0.24.0 showcase on YouTube](https://img.youtube.com/vi/jvaNyXDpxx4/maxresdefault.jpg)](https://youtu.be/jvaNyXDpxx4)
+
+**v0.24.0 showcase** (1 min 04 s, 1080p 60 fps): 16:9 menus & level texture before/after wipes, era-aware cartoon lighting calibration (Granwich with cel-shaded Granny & HD hand mirror HUD, Aztec Temple, Viking frozen lake, Arabian wind funnels, nocturnal gothic Transylvania with glowing emissive windows), and the 51-option Live In-Game Overlay. Previous videos remain available: [v0.15 showcase](https://youtu.be/6U3Ke2OkAiU) (2 min 25 s), [v0.15 Shorts](https://youtube.com/shorts/wn8yMQIpov4), and [v0.12 teaser](https://youtu.be/U_6izGr0n9c).
+
 ## Before and after
 
 In-game captures at 2560×1440 (v0.18, Brazilian release). In the menus, the pause menu and the HUD, "before" is the mod without the optional packs; in the level textures and the effects, it is the comparison key, in the same spot.

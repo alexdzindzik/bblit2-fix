@@ -22,9 +22,9 @@ Embora tenha sido inspirado no [BBLIT Remaster](https://github.com/InLineR495/BB
 
 ## Vídeo
 
-[![Vídeo da versão 0.15 no YouTube](https://img.youtube.com/vi/6U3Ke2OkAiU/maxresdefault.jpg)](https://youtu.be/6U3Ke2OkAiU)
+[![Vídeo da versão 0.24.0 no YouTube](https://img.youtube.com/vi/jvaNyXDpxx4/maxresdefault.jpg)](https://youtu.be/jvaNyXDpxx4)
 
-Vídeo da 0.15 (2 min 25 s): o visual de desenho animado nos personagens, as texturas do cenário remasterizadas, o HUD com medalhões, as letras novas e os menus em 16:9, cada um com antes e depois. Também há o [Shorts da 0.15](https://youtube.com/shorts/wn8yMQIpov4) e o [teaser da 0.12](https://youtu.be/U_6izGr0n9c) (menus em 16:9, antisserrilhado, letras e botões do controle).
+Vídeo vitrine da **0.24.0** (1 min 04 s, 1080p 60 fps): menus 16:9 antes/depois, calibração de iluminação cartoon por Era (Granwich com Vovó cel-shaded e espelho de mão HD, Templo Asteca, Viking com sombra de contato no gelo, Árabe com funis de vento contínuos, Transilvânia gótica com janelas emissivas) e o Menu Overlay ao vivo com 51 opções. Também seguem no canal o [vídeo completo da 0.15](https://youtu.be/6U3Ke2OkAiU) (2 min 25 s), o [Shorts da 0.15](https://youtube.com/shorts/wn8yMQIpov4) e o [teaser da 0.12](https://youtu.be/U_6izGr0n9c).
 
 ## Antes e depois
 
