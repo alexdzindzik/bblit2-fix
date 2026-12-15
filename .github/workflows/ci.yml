@@ -16,7 +16,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Install MinGW-w64 i686 toolchain
         run: |
@@ -26,14 +26,14 @@ jobs:
       - name: Run Python address-map tests
         run: python3 tools/versoes/test_mapa_enderecos.py
 
-      - name: Run C unit tests (33 suites) and cross-compile dinput.dll
+      - name: Run C unit tests (34 suites) and cross-compile dinput.dll
         run: bash build.sh
 
       - name: Print build checksums
         run: sha256sum build/dinput.dll build/bblit2fix.ini
 
       - name: Upload build artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: bblit2-fix-build
           path: |
