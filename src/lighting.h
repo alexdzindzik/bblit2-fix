@@ -55,14 +55,36 @@ typedef struct {
     float fog_tint[3];
 } LIGHT_PROFILE;
 
+#define LIGHT_GOTHIC_FOG_START   950.0f
+#define LIGHT_GOTHIC_FOG_END     5000.0f
+#define LIGHT_GOTHIC_FOG_DENSITY 0.66f
+#define LIGHT_GOTHIC_FOG_HEIGHT  0.40f
+#define LIGHT_GOTHIC_FOG_R       0.15f
+#define LIGHT_GOTHIC_FOG_G       0.14f
+#define LIGHT_GOTHIC_FOG_B       0.28f
+
+typedef struct {
+    int enabled;
+    float fog_start;
+    float fog_end;
+    float fog_density;
+    float height_falloff;
+    float color[3];
+} LIGHT_GOTHIC_FOG;
+
 int light_era_from_bze(const char *path);
 int light_era_from_level(int level_num);
 const char *light_era_name(int era);
 void light_profile_for_era(int era, LIGHT_PROFILE *out);
 void light_profile_for_preset(int preset, int era, const LIGHT_PROFILE *manual, LIGHT_PROFILE *out);
+int light_gothic_fog_for_state(int preset, int era, int fog_pct, LIGHT_GOTHIC_FOG *out);
 void light_shade_cartoon_tinted(const float c[3], const float n[3], const float v[3],
                                 const float L[3], const float up[3], float volume, float rim,
                                 const float sun_tint[3], const float sh_tint[3], float out[3]);
+
+#define LIGHT_TR_EMIS_COUNT 7
+int light_tr_emis_slot(unsigned long long hash);
+unsigned long long light_tr_emis_hash(int slot);
 
 #define LIGHT_MAX_PTS 8
 

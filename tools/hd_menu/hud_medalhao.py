@@ -290,7 +290,51 @@ def medal_texture(portrait, size=512):
     return _to_rgba(rgb, a)
 
 
-# ---------------------------------------------------------------- relógio de bolso (no lugar do espelho)
+# ---------------------------------------------------------------- espelho da Vovo / relogio de bolso (no lugar do espelho)
+def mirror_texture(crossed=False, px=MIRROR_PX):
+    """espelho octogonal de madeira da Vovo (128x128 = 4x o espelho 32x32), compensado para a proporcao
+    da tela em 16:9 a partir de espelho_vovo.png (ou cai no watch_texture se o PNG nao estiver presente)"""
+    ref = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'espelho_vovo.png')
+    if not os.path.exists(ref):
+        return watch_texture(crossed=crossed, px=px)
+    from PIL import Image
+    raw = np.array(Image.open(ref).convert('RGBA'))
+    a = raw[..., 3].astype(np.float32)
+    raw = raw.copy()
+    raw[..., 3] = np.round(np.clip((a - 26.0) / 56.0, 0.0, 1.0) * 255.0).astype(np.uint8)
+    ys, xs = np.nonzero(raw[..., 3] > 20)
+    crop = Image.fromarray(raw[ys.min():ys.max() + 1, xs.min():xs.max() + 1], 'RGBA')
+    cw, ch = crop.size
+    sw = int(round(32 * px[0] * SS))
+    sh = int(round(32 * px[1] * SS))
+    th = int(round(sh * 0.76))
+    tw = int(round(th * cw / ch))
+    if tw > int(round(sw * 0.90)):
+        tw = int(round(sw * 0.90))
+        th = int(round(tw * ch / cw))
+    resized = crop.resize((tw, th), Image.LANCZOS)
+    canvas = Image.new('RGBA', (sw, sh), (0, 0, 0, 0))
+    px0 = (sw - tw) // 2
+    py0 = int(round(sh - 20 * SS - th))
+    if py0 < int(round(sh * 0.04)):
+        py0 = (sh - th) // 2
+    canvas.paste(resized, (px0, py0), resized)
+    if crossed:
+        arr = np.array(canvas)
+        Y, X = np.mgrid[0:sh, 0:sw].astype(np.float64)
+        cx, cy, s = sw * 0.49, py0 + th * 0.37, tw * 0.38
+        box = (np.abs(X - cx) <= s) & (np.abs(Y - cy) <= s)
+        d = np.minimum(np.abs((X - cx) - (Y - cy)), np.abs((X - cx) + (Y - cy))) / np.sqrt(2.0)
+        rgb = arr[..., :3].astype(np.float64)
+        al = arr[..., 3].astype(np.float64) / 255.0
+        _layer(rgb, al, (d <= 4.6 * SS) & box, _rgb('outline'), sw, sh)
+        _layer(rgb, al, (d <= 3.0 * SS) & box, _rgb('cross'), sw, sh)
+        arr[..., :3] = np.clip(np.round(rgb), 0, 255).astype(np.uint8)
+        arr[..., 3] = np.clip(np.round(al * 255.0), 0, 255).astype(np.uint8)
+        canvas = Image.fromarray(arr, 'RGBA')
+    return np.array(canvas.resize((128, 128), Image.LANCZOS))
+
+
 def watch_texture(crossed=False, px=MIRROR_PX):
     """relógio de bolso dourado (128x128 = 4x o espelho 32x32), desenhado em pixels da tela para sair redondo; o
     riscado leva um X vermelho como o espelho riscado do jogo"""
@@ -571,7 +615,7 @@ def build_medalhao_pack(bin_dir, data_dir, sess, log=print):
         write_bmp32(os.path.join(out, h + '.bmp'), fill_texture(mir)); n += 1
         write_bmp32(os.path.join(out, 'q_%s.bmp' % h), power_fill_texture(mir)); n += 1
     for h, crossed in MIRRORS.items():
-        write_bmp32(os.path.join(out, h + '.bmp'), watch_texture(crossed)); n += 1
+        write_bmp32(os.path.join(out, h + '.bmp'), mirror_texture(crossed)); n += 1
     preview(out, frames, (fill_texture(False), fill_texture(True)), medals,
             power=(pframes, (power_fill_texture(False), power_fill_texture(True))))
     log('HUD com medalhões: %d imagens em %s' % (n, out))

@@ -23,9 +23,10 @@ typedef struct {
     float p[3][3];     // x, y, z de cada vértice (como no glVertex do jogo)
     float tc[3][3];    // s, t, q
     unsigned tex;      // textura 2D ligada (0 = texturas desligadas)
-    unsigned char obj; // 1 = objeto (os três vértices são peças de objeto)
-    unsigned char cut; // 1 = teste de alfa ligado (recorte: o pré-passe descarta o transparente da textura)
-    int vp, ortho;     // índice do último GR_VIEWPORT / GR_ORTHO antes do triângulo (-1 = nenhum)
+    unsigned char obj;  // 1 = objeto (os três vértices são peças de objeto)
+    unsigned char cut;  // 1 = teste de alfa ligado (recorte: o pré-passe descarta o transparente da textura)
+    unsigned char semi; // 1 = cenário translúcido (só passe de piso), 2 = cenário c/ blend opaco (ambos)
+    int vp, ortho;      // índice do último GR_VIEWPORT / GR_ORTHO antes do triângulo (-1 = nenhum)
 } TOON_TRI;
 
 // posições e coordenadas de textura de outro lugar (quadro interpolado); NULL = os valores gravados

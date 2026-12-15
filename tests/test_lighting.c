@@ -225,6 +225,32 @@ int main(void) {
     light_shade_cartoon_tinted(base, n_lit, v, L, up, 0.8f, 0.0f, p_arab.sun_tint, p_arab.shadow_tint, warm);
     light_shade_cartoon_tinted(base, n_lit, v, L, up, 0.8f, 0.0f, p_tran.sun_tint, p_tran.shadow_tint, cool);
     CHECK(warm[0] > cool[0] && cool[2] > warm[2]);
+    CHECK(p_tran.sun_tint[0] < 0.60f && p_tran.sun_tint[2] > p_tran.sun_tint[0] && p_tran.fog_tint[0] < 0.20f);
+    CHECK(p_tran.shadow_tint[2] > p_tran.shadow_tint[0] && p_tran.shadow_tint[0] >= 0.15f);
+    CHECK(cool[1] > 0.60f);
+
+    // 8. Nevoa atmosferica gotica estritamente na Transilvania (sem vazamento)
+    LIGHT_GOTHIC_FOG gf;
+    CHECK(light_gothic_fog_for_state(LIGHT_PRESET_AUTO, LIGHT_ERA_TRANSYLVANIA, 68, &gf) == 1);
+    CHECK(gf.enabled == 1 && nearf(gf.fog_start, 950.0f, 1e-3f) && nearf(gf.fog_end, 5000.0f, 1e-3f) && gf.fog_density > 0.50f);
+    CHECK(light_gothic_fog_for_state(LIGHT_PRESET_TRANSYLVANIA, LIGHT_ERA_DEFAULT, 68, &gf) == 1 && gf.enabled == 1);
+    CHECK(light_gothic_fog_for_state(LIGHT_PRESET_AUTO, LIGHT_ERA_DEFAULT, 35, &gf) == 0 && gf.enabled == 0 && nearf(gf.fog_density, 0.0f, 1e-5f));
+    CHECK(light_gothic_fog_for_state(LIGHT_PRESET_AUTO, LIGHT_ERA_AZTEC_OUT, 32, &gf) == 0 && gf.enabled == 0);
+    CHECK(light_gothic_fog_for_state(LIGHT_PRESET_AUTO, LIGHT_ERA_AZTEC_TEMPLE, 22, &gf) == 0 && gf.enabled == 0);
+    CHECK(light_gothic_fog_for_state(LIGHT_PRESET_AUTO, LIGHT_ERA_VIKING, 48, &gf) == 0 && gf.enabled == 0);
+    CHECK(light_gothic_fog_for_state(LIGHT_PRESET_AUTO, LIGHT_ERA_ARABIAN, 38, &gf) == 0 && gf.enabled == 0);
+    CHECK(light_gothic_fog_for_state(LIGHT_PRESET_MANUAL, LIGHT_ERA_TRANSYLVANIA, 68, &gf) == 0 && gf.enabled == 0);
+    CHECK(light_gothic_fog_for_state(LIGHT_PRESET_AUTO, LIGHT_ERA_TRANSYLVANIA, 0, &gf) == 0 && gf.enabled == 0);
+
+    // 9. Registro das janelas e portas emissivas da Transilvania
+    for (int i = 0; i < LIGHT_TR_EMIS_COUNT; i++) {
+        unsigned long long h = light_tr_emis_hash(i);
+        CHECK(h != 0ULL && light_tr_emis_slot(h) == i);
+    }
+    CHECK(light_tr_emis_hash(-1) == 0ULL && light_tr_emis_hash(LIGHT_TR_EMIS_COUNT) == 0ULL);
+    CHECK(light_tr_emis_slot(0ULL) == -1);
+    CHECK(light_tr_emis_slot(0xd1236ccb87b10a75ULL) == -1);
+    CHECK(light_tr_emis_slot(0x3681cdecf06a4bc1ULL) == -1);
 
     printf("test_lighting: %d/%d verificacoes ok\n", g_run - g_fail, g_run);
     return g_fail != 0;

@@ -12,7 +12,7 @@ static int keep_cls(int cls) { return cls == TOON_CLS_BLOCK || toon_is_object(cl
 int toon_collect(const GR_CMD *cmd, int n, const TOON_SRC *src, TOON_TRI *out, int cap) {
     int got = 0, blend = 0, atest = 0, tex2d = 0, mode = 0, vp = -1, ortho = -1, tci = -1, nv = 0;
     unsigned tex = 0, bdst = 0;
-    float alpha = 1, vtc[3] = { 0, 0, 1 };
+    float alpha = 1, min_alpha = 1, vtc[3] = { 0, 0, 1 };
     TOON_TRI t;
     int ok = 1, all_obj = 1, low_alpha = 0;
     for (int i = 0; i < n && got < cap; i++) {
@@ -29,7 +29,7 @@ int toon_collect(const GR_CMD *cmd, int n, const TOON_SRC *src, TOON_TRI *out, i
         case GR_TEXCOORD: tci = i; vtc[0] = (float)c->d[0]; vtc[1] = (float)c->d[1]; vtc[2] = (float)c->d[3]; break;
         case GR_VIEWPORT: vp = i; break;
         case GR_ORTHO: ortho = i; break;
-        case GR_BEGIN: mode = (int)c->u[0]; nv = 0; ok = 1; all_obj = 1; low_alpha = 0; break;
+        case GR_BEGIN: mode = (int)c->u[0]; nv = 0; ok = 1; all_obj = 1; low_alpha = 0; min_alpha = 1; break;
         case GR_END: mode = 0; break;
         case GR_VERTEX: {
             if (mode != 4) break;                         // só GL_TRIANGLES
@@ -38,6 +38,7 @@ int toon_collect(const GR_CMD *cmd, int n, const TOON_SRC *src, TOON_TRI *out, i
             if (!keep_cls(cls) || c->d[2] == 0) ok = 0;   // z = 0: sprite ou HUD
             if (!toon_is_object(cls)) all_obj = 0;
             if (alpha < TOON_SOLID_ALPHA) low_alpha = 1;
+            if (alpha < min_alpha) min_alpha = alpha;
             if (src && src->pos) src->pos(src->u, i, p);
             float q[3] = { vtc[0], vtc[1], vtc[2] };
             if (src && src->tc && tci >= 0) {
@@ -49,10 +50,14 @@ int toon_collect(const GR_CMD *cmd, int n, const TOON_SRC *src, TOON_TRI *out, i
             if (++nv < 3) break;
             nv = 0;
             if (ok && !(blend && (low_alpha || bdst == 1 /* GL_ONE: aditivo */))) {
-                t.tex = tex2d ? tex : 0; t.obj = (unsigned char)all_obj; t.cut = (unsigned char)(atest || blend); t.vp = vp; t.ortho = ortho;
+                t.tex = tex2d ? tex : 0; t.obj = (unsigned char)all_obj; t.cut = (unsigned char)(atest || blend);
+                t.semi = (unsigned char)((!all_obj && blend && bdst != 1) ? 2 : 0); t.vp = vp; t.ortho = ortho;
+                out[got++] = t;
+            } else if (ok && !all_obj && blend && bdst != 1 && low_alpha && min_alpha >= 0.15f) {
+                t.tex = tex2d ? tex : 0; t.obj = 0; t.cut = 0; t.semi = 1; t.vp = vp; t.ortho = ortho;
                 out[got++] = t;
             }
-            ok = 1; all_obj = 1; low_alpha = 0;
+            ok = 1; all_obj = 1; low_alpha = 0; min_alpha = 1;
             break; }
         default: break;
         }

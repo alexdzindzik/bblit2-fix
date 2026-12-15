@@ -72,8 +72,8 @@ static unsigned ga_map(unsigned a) {
 
 // ---------------------------------------------------------------- config / log
 static struct {
-    int enabled, log_gl, aspect, msaa, vsync, xinput, unlock_joy, a_enter, deadzone, cam_stick, swap_ab, language, game_res, background, debug, inv_stick, inv_trig, draw_dist, ssaa, mipmaps, aniso, actor_dist, auto_quality, lod_dist, force_gl, dump_tex, hd_tex, pad_prompts, menu_fill, hires_menu, menu_pad, menu_hd, center_menus, hud_hd, hud_shadow, hud_show_fps, fps, fps_jump, toon_outline, toon_width, toon_strength, toon_volume, toon_rim, toon_bounce, video_scene, keep_logs, hd_scene, stable_brightness, model_fix, analog_stick, analog_deadzone, analog_curve, rumble, terrain_max_lod, fov, cam_analog, cam_deadzone, cam_sens, cam_curve, cam_vert, cam_inv_y, force_aob, light_on, light_sun_azim, light_sun_elev, light_sun_str, light_shadows, light_sm_res, light_sm_radius, light_spec, light_fog, light_fog_start, light_fog_end, light_scenery_sh, light_emis, light_water, light_gold, double_sided_models, light_preset, light_hide_blob;
-} cfg = { 1, 1, 2, 4, 1, 1, 0, 1, 30, 1, 0, -1, 1, 1, 0, 1, 1, 400, 2, 1, 16, 200, 1, 400, 1, 0, 1, 2, 1, 1, 1, 1, 1, 1, 45, 0, 0, 500, 1, 2, 85, 60, 30, 40, 1, 30, 1, 1, 1, 1, 15, 135, 100, 1, 100, 1, 15, 110, 140, 1, 0, 0, 1, 225, 48, 70, 70, 2048, 1800, 30, 35, 2400, 16000, 0, 65, 60, 40, 1, 0, 1 };
+    int enabled, log_gl, aspect, msaa, vsync, xinput, unlock_joy, a_enter, deadzone, cam_stick, swap_ab, language, game_res, background, debug, inv_stick, inv_trig, draw_dist, ssaa, mipmaps, aniso, actor_dist, auto_quality, lod_dist, force_gl, dump_tex, hd_tex, pad_prompts, menu_fill, hires_menu, menu_pad, menu_hd, center_menus, hud_hd, hud_shadow, hud_show_fps, fps, fps_jump, toon_outline, toon_width, toon_strength, toon_volume, toon_rim, toon_bounce, video_scene, keep_logs, hd_scene, stable_brightness, model_fix, analog_stick, analog_deadzone, analog_curve, rumble, terrain_max_lod, fov, cam_analog, cam_deadzone, cam_sens, cam_curve, cam_vert, cam_inv_y, force_aob, light_on, light_sun_azim, light_sun_elev, light_sun_str, light_shadows, light_sm_res, light_sm_radius, light_spec, light_fog, light_fog_start, light_fog_end, light_scenery_sh, light_emis, light_water, light_gold, double_sided_models, light_preset, light_hide_blob, light_gfog_start, light_gfog_end, light_gfog_density;
+} cfg = { 1, 1, 2, 4, 1, 1, 0, 1, 30, 1, 0, -1, 1, 1, 0, 1, 1, 400, 2, 1, 16, 200, 1, 400, 1, 0, 1, 2, 1, 1, 1, 1, 1, 1, 45, 0, 0, 500, 1, 2, 85, 60, 30, 40, 1, 30, 1, 1, 1, 1, 15, 135, 100, 1, 100, 1, 15, 110, 140, 1, 0, 0, 1, 225, 48, 70, 70, 2048, 1800, 30, 35, 2400, 16000, 0, 65, 60, 40, 1, 0, 1, 0, 0, 0 };
 static int g_scene_rec;   // [fix] scene_rec=1: diagnóstico das cenas (quadros e fala no log), só para testes
 static int g_scene_fade = 1;   // [video] scene_fade=1: cenas fecham e abrem em 1 s, como no PS1, e a fala termina
 // pós-processamento [postfx]: valores em %
@@ -171,6 +171,12 @@ static void load_config(void) {
     if (cfg.light_fog_start < 500) cfg.light_fog_start = 500; else if (cfg.light_fog_start > 20000) cfg.light_fog_start = 20000;
     cfg.light_fog_end   = ini_int("lighting", "fog_end", 16000);
     if (cfg.light_fog_end < cfg.light_fog_start + 500) cfg.light_fog_end = cfg.light_fog_start + 500;
+    cfg.light_gfog_start = ini_int("lighting", "gothic_fog_start", 0);
+    if (cfg.light_gfog_start < 0) cfg.light_gfog_start = 0;
+    cfg.light_gfog_end = ini_int("lighting", "gothic_fog_end", 0);
+    if (cfg.light_gfog_end < 0) cfg.light_gfog_end = 0;
+    cfg.light_gfog_density = ini_int("lighting", "gothic_fog_density", 0);
+    if (cfg.light_gfog_density < 0) cfg.light_gfog_density = 0; else if (cfg.light_gfog_density > 100) cfg.light_gfog_density = 100;
     cfg.model_fix = ini_int("video", "model_matrix_fix", 1);
     cfg.double_sided_models = ini_int("video", "double_sided_models", 1) != 0;
     cfg.xinput    = ini_int("pad", "xinput", 1);
@@ -2922,6 +2928,53 @@ static int tex_hooks_on(void) { return g_hd_n || cfg.dump_tex || (cfg.hud_hd && 
 static unsigned char g_hud_kind_by_name[8192];
 static void hud_mark_tex(GLuint name, int kind) { if (name < sizeof g_hud_kind_by_name) g_hud_kind_by_name[name] = (unsigned char)kind; }
 static int hud_tex_kind(GLuint name) { return name < sizeof g_hud_kind_by_name ? g_hud_kind_by_name[name] : HUD_NONE; }
+// 0.24: mapas emissivos das janelas/portas da Transilvania (carregados sob demanda de hd\cena\<hash>_e.bmp)
+static unsigned char g_tr_emis_by_name[8192];
+static GLuint g_tr_emis_tex[LIGHT_TR_EMIS_COUNT];
+static unsigned char g_tr_emis_tried[LIGHT_TR_EMIS_COUNT];
+static void tr_emis_mark(GLuint name, int slot) {
+    if (name < sizeof g_tr_emis_by_name) g_tr_emis_by_name[name] = slot >= 0 && slot < LIGHT_TR_EMIS_COUNT ? (unsigned char)(slot + 1) : 0;
+}
+static void tr_emis_reset(int del_tex) {
+    if (del_tex) {
+        for (int i = 0; i < LIGHT_TR_EMIS_COUNT; i++) {
+            if (g_tr_emis_tex[i]) glDeleteTextures(1, &g_tr_emis_tex[i]);
+        }
+    }
+    memset(g_tr_emis_tex, 0, sizeof g_tr_emis_tex);
+    memset(g_tr_emis_tried, 0, sizeof g_tr_emis_tried);
+    memset(g_tr_emis_by_name, 0, sizeof g_tr_emis_by_name);
+}
+static GLuint tr_emis_load(int slot) {
+    if (slot < 0 || slot >= LIGHT_TR_EMIS_COUNT) return 0;
+    if (g_tr_emis_tex[slot]) return g_tr_emis_tex[slot];
+    if (g_tr_emis_tried[slot]) return 0;
+    g_tr_emis_tried[slot] = 1;
+    unsigned long long hs = light_tr_emis_hash(slot);
+    if (!hs) return 0;
+    char p[MAX_PATH];
+    snprintf(p, sizeof p, "%s\\hd\\cena\\%016llx_e.bmp", g_dir, hs);
+    size_t n = 0;
+    unsigned char *b = file_read(p, &n);
+    int W = 0, H = 0;
+    uint32_t *px = NULL;
+    if (b && bmp32_parse(b, n, &W, &H, NULL) && W >= 16 && H >= 16 && !(W & (W - 1)) && !(H & (H - 1)) && (px = malloc((size_t)W * H * 4)))
+        bmp32_parse(b, n, &W, &H, px);
+    free(b);
+    if (!px) return 0;
+    GLuint tex = GLN_TR_EMIS_BASE + (GLuint)slot;
+    tex_upload_mip(tex, px, W, H);
+    free(px);
+    GLint prev = 0; glGetIntegerv(GL_TEXTURE_BINDING_2D, &prev);
+    glBindTexture(GL_TEXTURE_2D, tex);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_REPEAT);
+    glBindTexture(GL_TEXTURE_2D, (GLuint)prev);
+    g_tr_emis_tex[slot] = tex;
+    static int nl;
+    if (nl++ < 16) logf_("iluminacao: mapa emissivo %016llx_e (%dx%d)", hs, W, H);
+    return tex;
+}
 static int tex_upload_hd(GLenum t, GLint ifmt, GLsizei w, GLsizei h, GLenum f, GLenum ty, const void *px) {
     if (t != GL_TEXTURE_2D) return 0;
     GLint name = 0;
@@ -2929,7 +2982,7 @@ static int tex_upload_hd(GLenum t, GLint ifmt, GLsizei w, GLsizei h, GLenum f, G
     if (g_hd_names_n || g_swap_n || g_cena_tab.n || tex_hooks_on()) {
         glGetIntegerv(GL_TEXTURE_BINDING_2D, &name);
         g_dbg_name = name;
-        hd_mark((GLuint)name, 0); swap_forget((GLuint)name); cena_tab_drop(&g_cena_tab, (GLuint)name); hud_mark_tex((GLuint)name, HUD_NONE); sh_forget((GLuint)name); medal_forget((GLuint)name); power_forget((GLuint)name);
+        hd_mark((GLuint)name, 0); swap_forget((GLuint)name); cena_tab_drop(&g_cena_tab, (GLuint)name); hud_mark_tex((GLuint)name, HUD_NONE); tr_emis_mark((GLuint)name, -1); sh_forget((GLuint)name); medal_forget((GLuint)name); power_forget((GLuint)name);
     }
     if (!px || w <= 0 || h <= 0 || w > 1024 || h > 1024) return 0;
     if (!tex_hooks_on()) return 0;
@@ -2941,6 +2994,11 @@ static int tex_upload_hd(GLenum t, GLint ifmt, GLsizei w, GLsizei h, GLenum f, G
         unsigned long long hs = tex_lhash(rgba, w, h);
         g_dbg_hash = hs;
         hud_mark_tex((GLuint)name, hud_kind(hs));
+        int eslot = light_tr_emis_slot(hs);
+        if (eslot >= 0 && cfg.hd_scene) {
+            tr_emis_load(eslot);
+            if (g_tr_emis_tex[eslot]) tr_emis_mark((GLuint)name, eslot);
+        }
         if (cfg.dump_tex) tex_dump(hs, w, h, f, ty, ifmt, rgba);
         done = hd_replace(t, ifmt, w, h, rgba, hs, (GLuint)name);
     }
@@ -3905,7 +3963,8 @@ static const char *toon_fs_pre =                   // o recorte descarta o trans
     "#version 110\n"
     "uniform sampler2D tex; uniform float cut, obj, usetex; varying vec3 tc;\n"
     "void main() {\n"
-    "  if (cut > 0.5 && usetex > 0.5 && texture2DProj(tex, tc).a < 0.9) discard;\n"
+    "  if (cut > 1.5 && usetex > 0.5 && texture2DProj(tex, tc).a < 0.12) discard;\n"
+    "  else if (cut > 0.5 && cut <= 1.5 && usetex > 0.5 && texture2DProj(tex, tc).a < 0.9) discard;\n"
     "  gl_FragColor = vec4(obj, 0.0, 0.0, 1.0);\n"
     "}\n";
 static const char *toon_fs_edge =                  // mesma regra de toon_edge_ref (toon.c): 8 direções em 2 anéis
@@ -4064,8 +4123,39 @@ static GLuint toon_program(const char *vs, const char *fs, const char *name) {
     if (!ok) { char log[1024] = ""; y_GetProgramInfoLog(p, sizeof log, NULL, log); logf_("programa %s nao ligou: %s", name, log); return 0; }
     return p;
 }
-static GLuint g_light_smfb, g_light_cpyfb, g_light_sm_prog, g_light_scn_prog;
+static GLuint g_light_smfb, g_light_cpyfb, g_light_sm_prog, g_light_scn_prog, g_light_win_prog;
 static int g_light_sm_res, g_light_cpy_ok;
+static const char *light_vs_win =
+    "#version 110\n"
+    "varying vec3 tc;\n"
+    "varying float v_depth;\n"
+    "void main() {\n"
+    "  tc = gl_MultiTexCoord0.xyw;\n"
+    "  v_depth = -gl_Vertex.z;\n"
+    "  gl_Position = ftransform();\n"
+    "}\n";
+static const char *light_fs_win =
+    "#version 110\n"
+    "uniform sampler2D etex;\n"
+    "uniform sampler2D stex;\n"
+    "uniform sampler2D htex;\n"
+    "uniform vec2 inv_sz;\n"
+    "uniform vec4 gfog_p;\n"
+    "uniform float emis_str, usescene, hud, u_time;\n"
+    "varying vec3 tc;\n"
+    "varying float v_depth;\n"
+    "void main() {\n"
+    "  vec4 em = texture2DProj(etex, tc);\n"
+    "  if (em.a < 0.015) discard;\n"
+    "  vec2 suv = gl_FragCoord.xy * inv_sz;\n"
+    "  if (usescene > 0.5 && gl_FragCoord.z > texture2D(stex, suv).r + 45.0 / 65536.0) discard;\n"
+    "  float hkeep = hud > 0.5 ? (1.0 - sqrt(clamp(texture2D(htex, suv).a, 0.0, 1.0))) : 1.0;\n"
+    "  if (hkeep < 0.01) discard;\n"
+    "  float ft = clamp((v_depth - gfog_p.x) / max(gfog_p.y - gfog_p.x, 100.0), 0.0, 1.0);\n"
+    "  float fog_keep = 1.0 - (1.0 - exp(-2.4 * ft * ft)) * gfog_p.z * 0.42;\n"
+    "  float flk = 0.94 + 0.06 * sin(u_time * 3.4 + v_depth * 0.015);\n"
+    "  gl_FragColor = vec4(em.rgb * em.a * emis_str * fog_keep * flk * hkeep, 1.0);\n"
+    "}\n";
 static const char *light_vs_shadow =
     "#version 110\n"
     "uniform mat4 lmat; uniform vec3 kscale; varying vec3 tc;\n"
@@ -4088,8 +4178,8 @@ static const char *light_fs_scene =
     "uniform vec4 box, orr; uniform vec3 kscale, sdir, udir, sun_col, sh_col_u, fog_col_u;\n"
     "uniform vec2 px; uniform float ss, zfar, texel_w, sm_res;\n"
     "uniform float sun_str, sh_str, spec_str, fog_str, fog_start, fog_end, usescene, hud, dbg, obj_recv, u_time;\n"
-    "uniform vec3 cam_pos, cam_r0, cam_r1, cam_r2;\n"
-    "uniform vec4 fx2, pt_pos[8], pt_col[8];\n"
+    "uniform vec3 cam_pos, cam_r0, cam_r1, cam_r2, gfog_col;\n"
+    "uniform vec4 fx2, gfog_p, pt_pos[8], pt_col[8];\n"
     "uniform mat4 lmat;\n"
     "varying vec2 uv;\n"
     "vec3 viewp(vec2 u, float d) {\n"
@@ -4097,6 +4187,22 @@ static const char *light_fs_scene =
     "  float sx = orr.x + (u.x - box.x) / (box.z - box.x) * (orr.y - orr.x);\n"
     "  float sy = orr.z + (u.y - box.y) / (box.w - box.y) * (orr.w - orr.z);\n"
     "  return vec3(sx * D * kscale.x, sy * D * kscale.y, -D * kscale.z);\n"
+    "}\n"
+    "vec2 proj_uv(vec3 Q, out float qD) {\n"
+    "  qD = -Q.z / kscale.z;\n"
+    "  float invD = 1.0 / max(qD, 1.0);\n"
+    "  float qsx = Q.x * invD / kscale.x;\n"
+    "  float qsy = Q.y * invD / kscale.y;\n"
+    "  return vec2(box.x + (qsx - orr.x) / (orr.y - orr.x) * (box.z - box.x),\n"
+    "              box.y + (qsy - orr.z) / (orr.w - orr.z) * (box.w - box.y));\n"
+    "}\n"
+    "float csh_tap(vec3 Q) {\n"
+    "  float qD;\n"
+    "  vec2 quv = proj_uv(Q, qD);\n"
+    "  if (qD <= 2.0 || quv.x < box.x || quv.y < box.y || quv.x >= box.z || quv.y >= box.w) return 0.0;\n"
+    "  if (texture2D(mtex, quv).r < 0.5) return 0.0;\n"
+    "  float dd = texture2D(dtex, quv).r * zfar;\n"
+    "  return 1.0 - smoothstep(14.0, 44.0, abs(dd - qD));\n"
     "}\n"
     "bool tang(vec2 u, vec2 dir, float dc, vec3 P, out vec3 t) {\n"
     "  bool got = false; float best = 0.04 * max(dc, 0.0005); t = vec3(0.0);\n"
@@ -4137,17 +4243,17 @@ static const char *light_fs_scene =
     "    }\n"
     "    gl_FragColor = vec4(N * 0.5 + 0.5, 1.0); if (hud < 0.5) gl_FragDepth = 0.0; return;\n"
     "  }\n"
-    "  vec3 P_bias = P + sdir * max(6.0, texel_w * 2.0);\n"
+    "  vec3 P_bias = P + sdir * (obj_recv > 0.5 ? max(6.0, texel_w * 2.0) : max(1.5, texel_w * 0.65));\n"
     "  vec4 lp = lmat * vec4(P_bias, 1.0);\n"
     "  vec3 suv = lp.xyz * 0.5 + 0.5;\n"
     "  float m = texture2D(mtex, uv).r;\n"
-    "  float sm_vis = 1.0;\n"
+    "  float sm_vis = 1.0, contact = 0.0;\n"
     "  if (sh_str > 0.001 && (m < 0.5 || obj_recv > 0.5) && suv.x > 0.01 && suv.x < 0.99 && suv.y > 0.01 && suv.y < 0.99 && suv.z > 0.0 && suv.z < 1.0) {\n"
     "    float ang = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) * 6.2831853;\n"
     "    float ca = cos(ang), sa = sin(ang);\n"
     "    mat2 rot = mat2(ca, sa, -sa, ca);\n"
     "    float rad = 1.6 / sm_res;\n"
-    "    float refz = suv.z - 0.00055;\n"
+    "    float refz = suv.z - (obj_recv > 0.5 ? 0.00055 : 0.00014);\n"
     "    float vis_sum = 0.0;\n"
     "    vis_sum += sm_tap(suv.xy, rot, rad, vec2( 0.000,  0.000), refz);\n"
     "    vis_sum += sm_tap(suv.xy, rot, rad, vec2( 0.955,  0.296), refz);\n"
@@ -4161,11 +4267,44 @@ static const char *light_fs_scene =
     "    float vis_toon = smoothstep(0.12, 0.88, vis_sum / 9.0);\n"
     "    float edge = min(min(suv.x, 1.0 - suv.x), min(suv.y, 1.0 - suv.y));\n"
     "    sm_vis = mix(1.0, vis_toon, smoothstep(0.01, 0.09, edge));\n"
+    "    if (sm_vis < 0.99) {\n"
+    "      float sm_c = texture2D(smtex, suv.xy).r;\n"
+    "      if (sm_c < refz) contact = 1.0 - smoothstep(0.0, 0.010, refz - sm_c);\n"
+    "    }\n"
+    "  }\n"
+    "  float dist_p = length(P);\n"
+    "  if (m < 0.5 && sh_str > 0.001 && dist_p < 2800.0) {\n"
+    "    vec2 c_px = px * max(1.0, ss);\n"
+    "    vec3 ctx, cty, cfn = normalize(udir);\n"
+    "    if (tang(uv, vec2(c_px.x, 0.0), dz, P, ctx) && tang(uv, vec2(0.0, c_px.y), dz, P, cty)) {\n"
+    "      vec3 ccr = cross(ctx, cty); float cln = length(ccr);\n"
+    "      if (cln > 1e-5) { cfn = ccr / cln; if (dot(cfn, -P) < 0.0) cfn = -cfn; }\n"
+    "    }\n"
+    "    float fl_gate = smoothstep(0.55, 0.85, abs(dot(cfn, udir)));\n"
+    "    if (fl_gate > 0.01) {\n"
+    "      float csh = 0.0;\n"
+    "      csh += 0.38 * csh_tap(P + udir * 10.0);\n"
+    "      csh += 0.34 * csh_tap(P + udir * 22.0);\n"
+    "      csh += 0.24 * csh_tap(P + udir * 36.0);\n"
+    "      csh += 0.14 * csh_tap(P + udir * 52.0);\n"
+    "      vec3 ax_r = abs(udir.z) < 0.9 ? vec3(0.0, 0.0, 1.0) : vec3(1.0, 0.0, 0.0);\n"
+    "      vec3 h_u = normalize(cross(ax_r, udir));\n"
+    "      vec3 h_v = cross(udir, h_u);\n"
+    "      vec3 P20 = P + udir * 20.0;\n"
+    "      csh += 0.16 * csh_tap(P20 + h_u * 14.0);\n"
+    "      csh += 0.16 * csh_tap(P20 - h_u * 14.0);\n"
+    "      csh += 0.16 * csh_tap(P20 + h_v * 14.0);\n"
+    "      csh += 0.16 * csh_tap(P20 - h_v * 14.0);\n"
+    "      csh = clamp(csh, 0.0, 1.0) * fl_gate * (1.0 - smoothstep(1800.0, 2800.0, dist_p));\n"
+    "      sm_vis = min(sm_vis, 1.0 - csh * 0.74);\n"
+    "      contact = max(contact, csh);\n"
+    "    }\n"
     "  }\n"
     "  vec3 f = vec3(1.0);\n"
     "  if (m < 0.5) {\n"
     "    vec3 sun_lift = mix(vec3(1.0), sun_col, sun_str * 0.60);\n"
-    "    f = mix(mix(vec3(1.0), sh_col_u, sh_str), sun_lift, sm_vis);\n"
+    "    vec3 sh_eff = mix(sh_col_u, sh_col_u * 0.78, contact * 0.50);\n"
+    "    f = mix(mix(vec3(1.0), sh_eff, sh_str), sun_lift, sm_vis);\n"
     "  } else {\n"
     "    vec3 obj_sh = mix(sh_col_u, vec3(1.0), 0.20);\n"
     "    f = mix(vec3(1.0), obj_sh, (1.0 - sm_vis) * sh_str * obj_recv);\n"
@@ -4176,9 +4315,13 @@ static const char *light_fs_scene =
     "  f = mix(f, max(f, vec3(1.0)), emis);\n"
     "  vec3 shaded = clamp(orig4.rgb * f, 0.0, 1.0);\n"
     "  if (m < 0.5 && fx2.y > 0.001) {\n"
-    "    float w_chr = smoothstep(0.06, 0.18, orig4.b - max(orig4.r, orig4.g) * 0.92)\n"
-    "                * smoothstep(0.38, 0.55, orig4.b)\n"
-    "                * smoothstep(0.05, 0.16, orig4.b - orig4.g * 0.95);\n"
+    "    float w_rb = orig4.b - orig4.r;\n"
+    "    float w_gb = orig4.b - orig4.g;\n"
+    "    float w_sat = w_rb / max(orig4.b, 0.001);\n"
+    "    float w_chr = smoothstep(0.22, 0.34, w_rb)\n"
+    "                * smoothstep(0.16, 0.28, w_gb)\n"
+    "                * smoothstep(0.42, 0.58, w_sat)\n"
+    "                * smoothstep(0.42, 0.60, orig4.b);\n"
     "    if (w_chr > 0.01) {\n"
     "      vec2 step_px = px * max(1.0, ss);\n"
     "      vec3 tx, ty, fn = normalize(udir);\n"
@@ -4186,7 +4329,7 @@ static const char *light_fs_scene =
     "        vec3 cr = cross(tx, ty); float ln = length(cr);\n"
     "        if (ln > 1e-5) { fn = cr / ln; if (dot(fn, -P) < 0.0) fn = -fn; }\n"
     "      }\n"
-    "      float h_gate = smoothstep(0.76, 0.92, abs(dot(fn, udir)));\n"
+    "      float h_gate = smoothstep(0.65, 0.90, abs(dot(fn, udir)));\n"
     "      float wmask = w_chr * h_gate * fx2.y;\n"
     "      if (wmask > 0.005) {\n"
     "        vec3 W = cam_pos + P.x * cam_r0 + P.y * cam_r1 + P.z * cam_r2;\n"
@@ -4200,7 +4343,7 @@ static const char *light_fs_scene =
     "        vec3 H = normalize(sdir + V);\n"
     "        float glint = smoothstep(0.93, 0.985, max(dot(wn_v, H), 0.0));\n"
     "        float shimmer = smoothstep(0.62, 0.95, 0.5 + 0.5 * w1 * w2);\n"
-    "        shaded += vec3(1.0, 0.98, 0.90) * (glint * 0.55 + shimmer * 0.08) * (0.55 + 0.45 * spec_str) * sm_vis * wmask;\n"
+    "        shaded += vec3(1.0, 0.98, 0.90) * (glint * 0.36 + shimmer * 0.08) * (0.55 + 0.45 * spec_str) * sm_vis * wmask;\n"
     "      }\n"
     "    }\n"
     "  }\n"
@@ -4241,9 +4384,33 @@ static const char *light_fs_scene =
     "    shaded += add_lt * (1.0 - shaded * 0.55);\n"
     "  }\n"
     "  shaded = clamp(shaded, 0.0, 1.0);\n"
-    "  if (fog_str > 0.001) {\n"
-    "    float dist = length(P);\n"
-    "    float fog_t = clamp((dist - fog_start) / max(fog_end - fog_start, 100.0), 0.0, 1.0);\n"
+    "  if (gfog_p.z > 0.001) {\n"
+    "    if (m < 0.5) {\n"
+    "      float sc_w = 1.0 - emis * 0.85;\n"
+    "      shaded *= mix(1.0, 0.84, sc_w);\n"
+    "      float lg = dot(shaded, vec3(0.299, 0.587, 0.114));\n"
+    "      shaded = mix(shaded, vec3(lg) * vec3(0.82, 0.84, 1.12), 0.18 * sc_w);\n"
+    "      shaded = clamp(mix(shaded, (shaded - 0.36) * 1.14 + 0.34, sc_w), 0.0, 1.0);\n"
+    "      float dark_w = (1.0 - smoothstep(0.0, 0.32, lg)) * sc_w;\n"
+    "      shaded = max(shaded, vec3(0.035, 0.038, 0.088) * dark_w + shaded * (1.0 - 0.30 * dark_w));\n"
+    "    } else {\n"
+    "      shaded = clamp(mix(shaded, shaded * vec3(0.96, 0.97, 1.03), 0.20), 0.0, 1.0);\n"
+    "    }\n"
+    "    float t = clamp((dist_p - gfog_p.x) / max(gfog_p.y - gfog_p.x, 100.0), 0.0, 1.0);\n"
+    "    if (t > 0.001) {\n"
+    "      float d_fac = 1.0 - exp(-2.4 * t * t);\n"
+    "      vec3 W = cam_pos + P.x * cam_r0 + P.y * cam_r1 + P.z * cam_r2;\n"
+    "      float dy = W.y - cam_pos.y;\n"
+    "      float h_band = smoothstep(-550.0, 350.0, dy);\n"
+    "      float h_fac = mix(1.0 - gfog_p.w * 0.45, 1.0 + gfog_p.w * 0.35, h_band);\n"
+    "      float obj_keep = m >= 0.5 ? 0.68 : 1.0;\n"
+    "      float tr_keep = (hud < 0.5 && usescene > 0.5 && texture2D(stex, uv).r < dz - 30.0 / 65536.0) ? 0.45 : 1.0;\n"
+    "      float gf = clamp(d_fac * gfog_p.z * h_fac * obj_keep * (1.0 - emis * 0.72) * tr_keep, 0.0, 0.80);\n"
+    "      vec3 gc = mix(gfog_col * vec3(1.02, 1.06, 1.18), gfog_col * vec3(0.96, 0.88, 1.08), h_band);\n"
+    "      shaded = mix(shaded, gc, gf);\n"
+    "    }\n"
+    "  } else if (fog_str > 0.001) {\n"
+    "    float fog_t = clamp((dist_p - fog_start) / max(fog_end - fog_start, 100.0), 0.0, 1.0);\n"
     "    if (fog_t > 0.001) {\n"
     "      vec3 sky_acc = vec3(0.0); float sky_n = 0.0;\n"
     "      for (int px_i = 0; px_i < 4; px_i++) {\n"
@@ -4281,6 +4448,7 @@ static void light_setup(HGLRC rc, int w, int h) {
     if (g_light_prog_rc != rc) {
         g_light_sm_prog = toon_program(light_vs_shadow, light_fs_shadow, "iluminacao (shadow map)");
         g_light_scn_prog = toon_program(fx_vs, light_fs_scene, "iluminacao (cena)");
+        g_light_win_prog = toon_program(light_vs_win, light_fs_win, "iluminacao (janelas Transilvania)");
         g_light_prog_rc = rc;
     }
     if (!g_light_sm_prog || !g_light_scn_prog) {
@@ -4343,7 +4511,8 @@ static void light_shadow_pass(int n, const WS_CAM *cam, float K, const LIGHT_FRA
     glViewport(0, 0, g_light_sm_res, g_light_sm_res);
     glDisable(GL_SCISSOR_TEST); glDisable(GL_BLEND); glDisable(GL_ALPHA_TEST); glDisable(GL_CULL_FACE);
     glEnable(GL_DEPTH_TEST); glDepthFunc(GL_LESS); glDepthMask(GL_TRUE);
-    glEnable(GL_POLYGON_OFFSET_FILL); glPolygonOffset(1.8f, 3.0f);
+    glEnable(GL_POLYGON_OFFSET_FILL);
+    glPolygonOffset(cfg.light_scenery_sh ? 1.8f : 0.7f, cfg.light_scenery_sh ? 3.0f : 1.2f);
     glClearDepth(1.0); glClear(GL_DEPTH_BUFFER_BIT);
     y_UseProgram(g_light_sm_prog);
     y_UniformMatrix4fv(y_GetUniformLocation(g_light_sm_prog, "lmat"), 1, GL_FALSE, lf->light_mat);
@@ -4354,7 +4523,9 @@ static void light_shadow_pass(int n, const WS_CAM *cam, float K, const LIGHT_FRA
     y_ActiveTexture(GL_TEXTURE0_);
     for (int i = 0; i < n; i++) {
         const TOON_TRI *t = &g_toon_tri[i];
+        if (t->semi == 1) continue;
         if (t->p[0][2] > -2.0f || t->p[1][2] > -2.0f || t->p[2][2] > -2.0f) continue;
+        if (t->semi == 1) continue;
         if (!cfg.light_scenery_sh && !t->obj) continue;   // 0.20: montanhas/cenario nao projetam sombra (so personagens e objetos)
         if (t->tex != tex || t->cut != cut) {
             if (inb) { glEnd(); inb = 0; }
@@ -4366,6 +4537,68 @@ static void light_shadow_pass(int n, const WS_CAM *cam, float K, const LIGHT_FRA
     }
     if (inb) glEnd();
     glDisable(GL_POLYGON_OFFSET_FILL);
+    x_BindFramebuffer(GL_FRAMEBUFFER_EXT, g_fbo);
+}
+static void light_semi_floor_pass(int n, const WS_CAM *cam, float K, const LIGHT_FRAME *lf) {
+    int has_semi = 0;
+    for (int i = 0; i < n; i++) {
+        if (g_toon_tri[i].semi > 0) { has_semi = 1; break; }
+    }
+    if (!has_semi) return;
+
+    x_BindFramebuffer(GL_FRAMEBUFFER_EXT, g_toon_fb);
+    glViewport(0, 0, g_toon_w, g_toon_h);
+    glEnable(GL_DEPTH_TEST); glDepthFunc(GL_LEQUAL); glDepthMask(GL_TRUE);
+    glColorMask(1, 1, 1, 1);
+    glDisable(GL_BLEND); glDisable(GL_SCISSOR_TEST); glDisable(GL_CULL_FACE);
+    y_UseProgram(g_toon_pre);
+    y_Uniform1i(y_GetUniformLocation(g_toon_pre, "tex"), 0);
+    GLint u_cut = y_GetUniformLocation(g_toon_pre, "cut"), u_obj = y_GetUniformLocation(g_toon_pre, "obj"), u_use = y_GetUniformLocation(g_toon_pre, "usetex");
+    y_Uniform1f(u_obj, 0.0f);
+    y_ActiveTexture(GL_TEXTURE0_);
+    int vp = -2, orr = -2, cut = -1, inb = 0;
+    unsigned tex = 0xFFFFFFFFu;
+    g_replaying = 1;
+    for (int i = 0; i < n; i++) {
+        const TOON_TRI *t = &g_toon_tri[i];
+        if (!t->semi) continue;
+        if (t->p[0][2] > -2.0f || t->p[1][2] > -2.0f || t->p[2][2] > -2.0f) continue;
+        float v[3][3];
+        for (int k = 0; k < 3; k++) {
+            ws_unproject_view(t->p[k][0], t->p[k][1], t->p[k][2], K, cam->sx_eff, cam->sy_eff, cam->sz_eff, v[k]);
+        }
+        float e1[3] = { v[1][0] - v[0][0], v[1][1] - v[0][1], v[1][2] - v[0][2] };
+        float e2[3] = { v[2][0] - v[0][0], v[2][1] - v[0][1], v[2][2] - v[0][2] };
+        float fn[3] = {
+            e1[1] * e2[2] - e1[2] * e2[1],
+            e1[2] * e2[0] - e1[0] * e2[2],
+            e1[0] * e2[1] - e1[1] * e2[0]
+        };
+        float flen = sqrtf(fn[0] * fn[0] + fn[1] * fn[1] + fn[2] * fn[2]);
+        if (flen < 1e-4f) continue;
+        float ud = fabsf((fn[0] * lf->up_view[0] + fn[1] * lf->up_view[1] + fn[2] * lf->up_view[2]) / flen);
+        if (ud <= 0.75f) continue;
+
+        if (t->vp != vp || t->ortho != orr) {
+            if (inb) { glEnd(); inb = 0; }
+            if (t->vp >= 0 && t->vp != vp) replay_cmd(&g_show.cmd[t->vp], NULL);
+            glMatrixMode(GL_PROJECTION); glLoadIdentity();
+            if (t->ortho >= 0) replay_cmd(&g_show.cmd[t->ortho], NULL);
+            glMatrixMode(GL_MODELVIEW); glLoadIdentity();
+            vp = t->vp; orr = t->ortho;
+        }
+        int want_cut = t->tex ? 2 : 0;
+        if (t->tex != tex || want_cut != cut) {
+            if (inb) { glEnd(); inb = 0; }
+            if (t->tex != tex) { glBindTexture(GL_TEXTURE_2D, t->tex); y_Uniform1f(u_use, t->tex ? 1.f : 0.f); tex = t->tex; }
+            if (want_cut != cut) { y_Uniform1f(u_cut, (GLfloat)want_cut); cut = want_cut; }
+        }
+        if (!inb) { glBegin(GL_TRIANGLES); inb = 1; }
+        for (int k = 0; k < 3; k++) { glTexCoord4f(t->tc[k][0], t->tc[k][1], 0, t->tc[k][2]); glVertex3fv(t->p[k]); }
+    }
+    if (inb) glEnd();
+    g_replaying = 0;
+    glMatrixMode(GL_PROJECTION); glLoadIdentity(); glMatrixMode(GL_MODELVIEW); glLoadIdentity();
     x_BindFramebuffer(GL_FRAMEBUFFER_EXT, g_fbo);
 }
 static void light_scene_pass(const GLint vr[4], const float vo[4], float zfar, int scene, const WS_CAM *cam, float K, const LIGHT_FRAME *lf, const LIGHT_PT *pts, int npt, const LIGHT_PROFILE *prof) {
@@ -4427,6 +4660,16 @@ static void light_scene_pass(const GLint vr[4], const float vo[4], float zfar, i
     y_Uniform3f(y_GetUniformLocation(g_light_scn_prog, "cam_r1"), cam->r[3], cam->r[4], cam->r[5]);
     y_Uniform3f(y_GetUniformLocation(g_light_scn_prog, "cam_r2"), cam->r[6], cam->r[7], cam->r[8]);
     y_Uniform4f(y_GetUniformLocation(g_light_scn_prog, "fx2"), prof->emis / 100.0f, prof->water / 100.0f, prof->gold / 100.0f, (GLfloat)npt);
+    LIGHT_GOTHIC_FOG gfog;
+    light_gothic_fog_for_state(cfg.light_preset, (int)g_cur_era, prof->fog, &gfog);
+    if (gfog.enabled) {
+        if (cfg.light_gfog_start > 0) gfog.fog_start = (float)cfg.light_gfog_start;
+        if (cfg.light_gfog_end > gfog.fog_start + 100.0f) gfog.fog_end = (float)cfg.light_gfog_end;
+        if (cfg.light_gfog_density > 0) gfog.fog_density = cfg.light_gfog_density / 100.0f;
+    }
+    y_Uniform4f(y_GetUniformLocation(g_light_scn_prog, "gfog_p"),
+                gfog.fog_start, gfog.fog_end, gfog.enabled ? gfog.fog_density : 0.0f, gfog.height_falloff);
+    y_Uniform3f(y_GetUniformLocation(g_light_scn_prog, "gfog_col"), gfog.color[0], gfog.color[1], gfog.color[2]);
     for (int k = 0; k < npt && k < LIGHT_MAX_PTS; k++) {
         char pn[12] = "pt_pos[0]", cn[12] = "pt_col[0]";
         pn[7] = (char)('0' + k); cn[7] = (char)('0' + k);
@@ -4437,9 +4680,174 @@ static void light_scene_pass(const GLint vr[4], const float vo[4], float zfar, i
     fx_quad();
     y_UseProgram(0);
 }
-static void toon_forget(void) { g_toon_fb = g_toon_sfb = g_toon_aofb[0] = g_toon_aofb[1] = g_toon_bfb = 0; g_toon_ok = g_toon_scn_ok = g_toon_snap_ok = g_toon_ao_ok = g_toon_bnc_ok = 0; light_forget(); }   // contexto novo: os objetos foram junto com o antigo
+static int light_collect_tr_windows(int n, const WS_CAM *cam, float K, LIGHT_PT *pts, int cur_n, int cap) {
+    if (!cam || !cam->valid || !pts || cur_n >= cap) return cur_n;
+    typedef struct { float sum[3]; int cnt; } TR_WCL;
+    TR_WCL cl[16];
+    int ncl = 0;
+    for (int i = 0; i < n; i++) {
+        const TOON_TRI *t = &g_toon_tri[i];
+        if (t->tex >= sizeof g_tr_emis_by_name || !g_tr_emis_by_name[t->tex]) continue;
+        if (t->p[0][2] > -2.0f || t->p[1][2] > -2.0f || t->p[2][2] > -2.0f) continue;
+        float ctr[3] = { 0, 0, 0 };
+        for (int k = 0; k < 3; k++) {
+            float v[3];
+            ws_unproject_view(t->p[k][0], t->p[k][1], t->p[k][2], K, cam->sx_eff, cam->sy_eff, cam->sz_eff, v);
+            ctr[0] += v[0]; ctr[1] += v[1]; ctr[2] += v[2];
+        }
+        ctr[0] /= 3.0f; ctr[1] /= 3.0f; ctr[2] /= 3.0f;
+        float dist = sqrtf(ctr[0] * ctr[0] + ctr[1] * ctr[1] + ctr[2] * ctr[2]);
+        if (dist < 40.0f || dist > 4200.0f) continue;
+        int match = -1;
+        for (int j = 0; j < ncl; j++) {
+            float inv = 1.0f / (float)cl[j].cnt;
+            float dx = ctr[0] - cl[j].sum[0] * inv;
+            float dy = ctr[1] - cl[j].sum[1] * inv;
+            float dz = ctr[2] - cl[j].sum[2] * inv;
+            if (dx * dx + dy * dy + dz * dz <= 260.0f * 260.0f) { match = j; break; }
+        }
+        if (match >= 0) {
+            cl[match].sum[0] += ctr[0]; cl[match].sum[1] += ctr[1]; cl[match].sum[2] += ctr[2];
+            cl[match].cnt++;
+        } else if (ncl < 16) {
+            cl[ncl].sum[0] = ctr[0]; cl[ncl].sum[1] = ctr[1]; cl[ncl].sum[2] = ctr[2];
+            cl[ncl].cnt = 1;
+            ncl++;
+        }
+    }
+    if (!ncl) return cur_n;
+    float d2[16];
+    unsigned char used[16] = { 0 };
+    for (int i = 0; i < ncl; i++) {
+        float inv = 1.0f / (float)cl[i].cnt;
+        float x = cl[i].sum[0] * inv, y = cl[i].sum[1] * inv, z = cl[i].sum[2] * inv;
+        d2[i] = x * x + y * y + z * z;
+    }
+    int max_add = 4;
+    for (int k = 0; k < max_add && cur_n < cap; k++) {
+        int best = -1;
+        for (int i = 0; i < ncl; i++) {
+            if (!used[i] && (best < 0 || d2[i] < d2[best])) best = i;
+        }
+        if (best < 0) break;
+        used[best] = 1;
+        float inv = 1.0f / (float)cl[best].cnt;
+        float px = cl[best].sum[0] * inv, py = cl[best].sum[1] * inv, pz = cl[best].sum[2] * inv;
+        float ln = sqrtf(px * px + py * py + pz * pz);
+        if (ln > 28.0f) {
+            float pull = (ln - 28.0f) / ln;
+            px *= pull; py *= pull; pz *= pull;
+        }
+        LIGHT_PT *lp = &pts[cur_n++];
+        lp->pos[0] = px; lp->pos[1] = py; lp->pos[2] = pz;
+        lp->radius = 400.0f;
+        lp->col[0] = 1.00f; lp->col[1] = 0.56f; lp->col[2] = 0.18f;
+        lp->intensity = 0.50f;
+    }
+    return cur_n;
+}
+static void light_tr_emis_draw_tris(int n, int use_vp_cmd, GLint vx, GLint vy, GLint vw, GLint vh) {
+    int vp = -2, orr = -2, inb = 0;
+    unsigned etex = 0xFFFFFFFFu;
+    g_replaying = 1;
+    for (int i = 0; i < n; i++) {
+        const TOON_TRI *t = &g_toon_tri[i];
+        if (t->tex >= sizeof g_tr_emis_by_name) continue;
+        unsigned char slot_p1 = g_tr_emis_by_name[t->tex];
+        if (!slot_p1 || slot_p1 > LIGHT_TR_EMIS_COUNT) continue;
+        GLuint et = g_tr_emis_tex[slot_p1 - 1];
+        if (!et || t->p[0][2] > -2.0f || t->p[1][2] > -2.0f || t->p[2][2] > -2.0f) continue;
+        if (t->vp != vp || t->ortho != orr) {
+            if (inb) { glEnd(); inb = 0; }
+            if (use_vp_cmd) {
+                if (t->vp >= 0 && t->vp != vp) replay_cmd(&g_show.cmd[t->vp], NULL);
+            } else {
+                glViewport(vx, vy, vw, vh);
+            }
+            glMatrixMode(GL_PROJECTION); glLoadIdentity();
+            if (t->ortho >= 0) replay_cmd(&g_show.cmd[t->ortho], NULL);
+            glMatrixMode(GL_MODELVIEW); glLoadIdentity();
+            vp = t->vp; orr = t->ortho;
+        }
+        if (et != etex) {
+            if (inb) { glEnd(); inb = 0; }
+            glBindTexture(GL_TEXTURE_2D, et);
+            etex = et;
+        }
+        if (!inb) { glBegin(GL_TRIANGLES); inb = 1; }
+        for (int k = 0; k < 3; k++) { glTexCoord4f(t->tc[k][0], t->tc[k][1], 0, t->tc[k][2]); glVertex3fv(t->p[k]); }
+    }
+    if (inb) glEnd();
+    g_replaying = 0;
+    glMatrixMode(GL_PROJECTION); glLoadIdentity(); glMatrixMode(GL_MODELVIEW); glLoadIdentity();
+}
+static void light_tr_emis_pass(int n, const GLint vr[4], int scene, const LIGHT_PROFILE *prof, const LIGHT_GOTHIC_FOG *gfog) {
+    if (!gfog || !gfog->enabled || prof->emis <= 0 || !g_light_win_prog) return;
+    int has = 0;
+    for (int i = 0; i < n; i++) {
+        const TOON_TRI *t = &g_toon_tri[i];
+        if (t->tex < sizeof g_tr_emis_by_name && g_tr_emis_by_name[t->tex] > 0) { has = 1; break; }
+    }
+    if (!has) return;
+
+    int hud = g_hud_cov && g_fx_ok && g_fx_fb[FX_FULL] && g_fx_w[FX_FULL] == g_fbo_w && g_fx_h[FX_FULL] == g_fbo_h;
+    LARGE_INTEGER tnow; QueryPerformanceCounter(&tnow);
+    float ut = (float)fmod((double)tnow.QuadPart / (double)qpc_freq(), 3600.0);
+    float emis_s = 0.92f * (prof->emis / 100.0f);
+
+    // Passe 1: brilho emissivo aditivo diretamente no FBO do jogo (com oclusão da cena e proteção do HUD)
+    x_BindFramebuffer(GL_FRAMEBUFFER_EXT, g_fbo);
+    glViewport(0, 0, g_fbo_w, g_fbo_h);
+    glDisable(GL_DEPTH_TEST); glDepthMask(GL_FALSE); glDisable(GL_SCISSOR_TEST); glDisable(GL_CULL_FACE);
+    glEnable(GL_BLEND); glBlendFunc(GL_ONE, GL_ONE); glColorMask(1, 1, 1, 0);
+    y_UseProgram(g_light_win_prog);
+    y_ActiveTexture(GL_TEXTURE0_ + 2); glBindTexture(GL_TEXTURE_2D, hud ? g_fx_tex[FX_FULL] : 0);
+    y_ActiveTexture(GL_TEXTURE0_ + 1); glBindTexture(GL_TEXTURE_2D, TOON_TEX_SCN);
+    y_ActiveTexture(GL_TEXTURE0_);
+    y_Uniform1i(y_GetUniformLocation(g_light_win_prog, "etex"), 0);
+    y_Uniform1i(y_GetUniformLocation(g_light_win_prog, "stex"), 1);
+    y_Uniform1i(y_GetUniformLocation(g_light_win_prog, "htex"), 2);
+    y_Uniform2f(y_GetUniformLocation(g_light_win_prog, "inv_sz"), 1.0f / g_fbo_w, 1.0f / g_fbo_h);
+    y_Uniform4f(y_GetUniformLocation(g_light_win_prog, "gfog_p"), gfog->fog_start, gfog->fog_end, gfog->fog_density, gfog->height_falloff);
+    y_Uniform1f(y_GetUniformLocation(g_light_win_prog, "emis_str"), emis_s);
+    y_Uniform1f(y_GetUniformLocation(g_light_win_prog, "usescene"), scene ? 1.0f : 0.0f);
+    y_Uniform1f(y_GetUniformLocation(g_light_win_prog, "hud"), hud ? 1.0f : 0.0f);
+    y_Uniform1f(y_GetUniformLocation(g_light_win_prog, "u_time"), ut);
+    light_tr_emis_draw_tris(n, 1, 0, 0, 0, 0);
+
+    // Passe 2: injeta o brilho das janelas no bloom pré-HUD (FX_B1) + 1 passe de desfoque gaussiano
+    if (g_fx_ok && fx.on && fx.bloom > 0 && g_fx_bloom_scene && g_fx_fb[FX_B1] && g_fx_fb[FX_B2] && g_fx_blur) {
+        int bw = g_fx_w[FX_B1], bh = g_fx_h[FX_B1];
+        x_BindFramebuffer(GL_FRAMEBUFFER_EXT, g_fx_fb[FX_B1]);
+        GLint vx = (GLint)((double)vr[0] * bw / (g_toon_w > 0 ? g_toon_w : bw));
+        GLint vy = (GLint)((double)vr[1] * bh / (g_toon_h > 0 ? g_toon_h : bh));
+        GLint vw = (GLint)((double)vr[2] * bw / (g_toon_w > 0 ? g_toon_w : bw));
+        GLint vh = (GLint)((double)vr[3] * bh / (g_toon_h > 0 ? g_toon_h : bh));
+        if (vw < 1) vw = bw;
+        if (vh < 1) vh = bh;
+        glColorMask(1, 1, 1, 1);
+        y_Uniform2f(y_GetUniformLocation(g_light_win_prog, "inv_sz"), 1.0f / bw, 1.0f / bh);
+        y_Uniform1f(y_GetUniformLocation(g_light_win_prog, "emis_str"), 0.68f * (prof->emis / 100.0f));
+        y_Uniform1f(y_GetUniformLocation(g_light_win_prog, "hud"), 0.0f);
+        glEnable(GL_SCISSOR_TEST);
+        glScissor(vx, vy, vw, vh);
+        light_tr_emis_draw_tris(n, 0, vx, vy, vw, vh);
+        glDisable(GL_SCISSOR_TEST);
+        glDisable(GL_BLEND);
+        GLuint P = fx_pass(g_fx_blur, g_fx_fb[FX_B2], g_fx_tex[FX_B1], bw, bh);
+        y_Uniform2f(y_GetUniformLocation(P, "dir"), 1.0f / bw, 0.0f);
+        fx_quad();
+        P = fx_pass(g_fx_blur, g_fx_fb[FX_B1], g_fx_tex[FX_B2], bw, bh);
+        y_Uniform2f(y_GetUniformLocation(P, "dir"), 0.0f, 1.0f / bh);
+        fx_quad();
+    }
+    y_UseProgram(0);
+    x_BindFramebuffer(GL_FRAMEBUFFER_EXT, g_fbo);
+}
+static void toon_forget(void) { g_toon_fb = g_toon_sfb = g_toon_aofb[0] = g_toon_aofb[1] = g_toon_bfb = 0; g_toon_ok = g_toon_scn_ok = g_toon_snap_ok = g_toon_ao_ok = g_toon_bnc_ok = 0; light_forget(); tr_emis_reset(0); }   // contexto novo: os objetos foram junto com o antigo
 static void toon_free(void) {
     light_free();
+    tr_emis_reset(1);
     if (g_toon_fb && x_DeleteFramebuffers) x_DeleteFramebuffers(1, &g_toon_fb);
     if (g_toon_sfb && x_DeleteFramebuffers) x_DeleteFramebuffers(1, &g_toon_sfb);
     if (g_toon_ok) { GLuint t[3] = { TOON_TEX_COL, TOON_TEX_DEP, TOON_TEX_SCN }; glDeleteTextures(3, t); }
@@ -4720,6 +5128,7 @@ static void toon_frame_run(int interp) {
     g_replaying = 1;
     for (int i = 0; i < n; i++) {
         const TOON_TRI *t = &g_toon_tri[i];
+        if (t->semi == 1) continue;
         if (t->vp != vp || t->ortho != orr) {
             if (inb) { glEnd(); inb = 0; }
             if (t->vp >= 0 && t->vp != vp) replay_cmd(&g_show.cmd[t->vp], NULL);   // viewport do jogo, com o mapeamento do mod
@@ -4765,10 +5174,20 @@ static void toon_frame_run(int interp) {
             light_build_frame(&lcam, (float)prof.sun_azim, (float)prof.sun_elev,
                               (float)cfg.light_sm_radius, (float)cfg.light_sm_radius * 0.45f,
                               12000.0f, g_light_sm_res, &lf)) {
+            LIGHT_GOTHIC_FOG gfog;
+            light_gothic_fog_for_state(cfg.light_preset, (int)g_cur_era, prof.fog, &gfog);
+            if (gfog.enabled) {
+                if (cfg.light_gfog_start > 0) gfog.fog_start = (float)cfg.light_gfog_start;
+                if (cfg.light_gfog_end > gfog.fog_start + 100.0f) gfog.fog_end = (float)cfg.light_gfog_end;
+                if (cfg.light_gfog_density > 0) gfog.fog_density = cfg.light_gfog_density / 100.0f;
+            }
             LIGHT_PT pts[LIGHT_MAX_PTS];
             int npt = prof.emis > 0 ? light_collect_emissives(g_show.cmd, g_show.n, interp ? &src : NULL, lK, lcam.sx_eff, lcam.sy_eff, lcam.sz_eff, pts, LIGHT_MAX_PTS) : 0;
+            if (gfog.enabled && prof.emis > 0) npt = light_collect_tr_windows(n, &lcam, lK, pts, npt, LIGHT_MAX_PTS);
             if (prof.shadows > 0 || g_light_dbg == 2) light_shadow_pass(n, &lcam, lK, &lf);
+            light_semi_floor_pass(n, &lcam, lK, &lf);
             light_scene_pass(vr[0], vo[0], zfar, scene && g_toon_scn_ok, &lcam, lK, &lf, pts, npt, &prof);
+            light_tr_emis_pass(n, vr[0], scene && g_toon_scn_ok, &prof, &gfog);
         }
     }
     if (do_ink) {
