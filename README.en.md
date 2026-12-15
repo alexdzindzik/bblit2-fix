@@ -71,13 +71,17 @@ In **v0.23**, **era-aware lighting profiles** (`Auto (Temple)`, `Arabian`, `Viki
 
 ![Aztec Temple — Era Lighting v0.23](docs/templo_asteca.jpg)
 
-In **v0.21+**, the **Live In-Game Overlay Menu** (**Select + Start** on a controller or **Insert / F1** on the keyboard) lets you tweak 48 lighting, visual, controller, and system options live and save straight to `bblit2fix.ini` (2560×1440):
+In **v0.24**, **era-specific visual calibration** refines each world while staying true to the original cartoon art style: **Transylvania** gains nocturnal gothic mood lighting with pre-HUD atmospheric fog and warm emissive windows/doors, the **Viking** frozen lake adds 3D foot contact shadows, **Arabian** wind funnels render as seamless translucent ribbons with clean shadows, **Granny** recovers her crisp cel-shaded dress, and her HUD item displays a custom **HD octagonal hand mirror**:
 
-![Live Overlay Menu v0.21](docs/overlay_menu.jpg)
+![v0.24 Eras and HUD Showcase](docs/eras_v024.jpg)
 
-The overlay tabs (`ILUMINACAO`, `VISUAL`, `CONTROLE`, and `SISTEMA` — expanded in **v0.22–0.23** with era lighting presets, PS1 blob shadow toggle, corner FPS + 1% low counter, live FPS target switching, HUD shadow, double-sided models, and Photo Mode):
+In **v0.21–0.24**, the **Live In-Game Overlay Menu** (**Select + Start** on a controller or **Insert / F1** on the keyboard) lets you tweak **51 lighting, visual, controller, and system options** in real time — including the **color-coded active Era badge** in the header, `Bloom Threshold`, live `Borderless` and `Monitor` switching (with dynamic FBO resize), and floating corner shortcut toasts (`F12`, `Ctrl+F12`, `F7`, `F6`) — and save straight to `bblit2fix.ini` (2560×1440):
 
-![Overlay Menu Tabs v0.21](docs/overlay_abas.jpg)
+![Live Overlay Menu v0.24](docs/overlay_menu.jpg)
+
+The 4 overlay tabs (`ILUMINACAO`, `VISUAL`, `CONTROLE`, and `SISTEMA` — expanded in **v0.22–0.24** with era lighting presets, active Era badge, PS1 blob shadow toggle, `Bloom Threshold`, corner FPS + 1% low counter, live FPS target switching, `Borderless` + `Monitor` selector, HUD shadow, double-sided models, Photo Mode, and corner confirmation toasts):
+
+![Overlay Menu Tabs v0.24](docs/overlay_abas.jpg)
 
 ## What it changes
 
@@ -95,8 +99,8 @@ The overlay tabs (`ILUMINACAO`, `VISUAL`, `CONTROLE`, and `SISTEMA` — expanded
 - **2D menus in true 16:9**: the main menu, configuration screens, loading screen and intros fill the screen; the mod measures the game's ring background and continues it to the edges.
 - **Soft shadow behind the level HUD** (`[hud] shadow`).
 - **Cartoon look** (`[toon]`): outline around characters and objects, volume lighting, rim light and bounce light.
-- **Modern cartoon lighting** (new in 0.20, expanded in 0.23, `[lighting]`): 2048×2048 world-space shadow mapping cast by characters, enemies, items and objects, optional hiding of the original dark PS1 blob shadow disc (`hide_blob_shadow=1`), automatic **era lighting profiles** (`preset=0`: Granwich, Aztec, Temple, Arabian, Viking, Transylvania) with warm *Wind Waker HD*-style sun shading and smooth Gouraud terrain preserved, up to 8 automatic dynamic point lights from torches/flames/portals, water sky reflections & sparkles, restrained gold sheen on real gold only, highlight-safe Bloom, and sky-adaptive atmospheric fog. **F7** toggles it live in-game.
-- **Live in-game overlay menu** (new in 0.21, expanded in 0.22–0.23): press **Select (Back) + Start** on an Xbox/XInput controller or **Insert** / **F1** on the keyboard to open a translucent 4-tab panel (`ILUMINACAO`, `VISUAL`, `CONTROLE`, `SISTEMA`) with 48 real-time sliders & toggles — including era lighting presets, PS1 blob shadow toggle, corner FPS + 1% low counter (`[hud] show_fps`), live FPS target switching (`Monitor/30/60/90/120/144/165/240`), HUD shadow, double-sided models, and **Photo Mode** (**F6** hides the HUD / freeze scene in the overlay) — and save directly to `bblit2fix.ini` with **X** (or **F5**).
+- **Modern cartoon lighting** (new in 0.20, expanded in 0.23–0.24, `[lighting]`): 2048×2048 world-space shadow mapping cast by characters, enemies, items and objects plus 3D contact shadows on the Viking frozen lake, optional hiding of the original dark PS1 blob shadow disc (`hide_blob_shadow=1`), automatic **era lighting profiles** (`preset=0`: Granwich, Aztec, Temple, Arabian with seamless wind funnels, Viking, and nocturnal gothic Transylvania with pre-HUD fog and warm glowing windows/doors) preserving smooth Gouraud terrain, up to 8 automatic dynamic point lights from torches/flames/portals/windows, water sky reflections & sparkles, restrained gold sheen on real gold only, highlight-safe Bloom, and sky-adaptive atmospheric fog. **F7** toggles it live in-game.
+- **Live in-game overlay menu** (new in 0.21, expanded in 0.22–0.24): press **Select (Back) + Start** on an Xbox/XInput controller or **Insert** / **F1** on the keyboard to open a translucent 4-tab panel (`ILUMINACAO`, `VISUAL`, `CONTROLE`, `SISTEMA`) with **51 real-time sliders & toggles** — including the **active Era header badge**, era lighting presets, PS1 blob shadow toggle, `Bloom Threshold`, corner FPS + 1% low counter (`[hud] show_fps`), live FPS target switching (`Monitor/30/60/90/120/144/165/240`), live `Borderless` and `Monitor` switching with dynamic FBO resize, HUD shadow, double-sided models, **Photo Mode** (**F6** hides the HUD / freeze scene in the overlay), and discreet corner toasts for shortcuts (`F12`, `Ctrl+F12`, `F7`, `F6`) — and save directly to `bblit2fix.ini` with **X** (or **F5**).
 - **Optional post-processing**: bloom, adaptive sharpening (CAS), saturation, contrast, vignette and gamma brightness.
 - The Video menu brightness no longer creeps up by itself every time the screen opens (`stable_brightness`).
 - **Automatic quality**: if the PC cannot hold 30 fps in a level, the mod lowers the anti-aliasing.
@@ -155,6 +159,8 @@ If you have more than one game disc in drives at the same time, the game uses th
 | `auto_quality` | `[video]` | 1 | Lowers anti-aliasing if the PC cannot hold 30 fps |
 | `force_opengl` | `[video]` | 1 | Goes back to standard OpenGL if the game fell back to another driver (3dfx, SGI software) |
 | `background` | `[video]` | 1 | Keeps running without focus (0 = original behavior) |
+| `borderless` | `[video]` | 1 | 1 = borderless fullscreen, 0 = windowed mode (also toggleable live in the Overlay) |
+| `monitor` | `[video]` | 0 | 0 = automatic primary display, 1–8 = specific display index |
 | `native_res` | `[video]` | 1 | Saves the right resolution for your monitor in `config.pc` |
 | `vsync` | `[video]` | 1 | Vertical sync |
 | `fps` | `[video]` | 0 | Frames per second: 0 = monitor rate (60 to 240), 31 to 360 = that value, 30 = original (no in-between frames) |
