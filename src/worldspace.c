@@ -147,6 +147,31 @@ void ws_unproject_view(float x_scr, float y_scr, float z_gl, float K, float sx_e
     out_v[2] = z_gl / sz_eff;
 }
 
+int ws_project_view(const float v[3], float K, float sx_eff, float sy_eff, float sz_eff, float out_scr[3]) {
+    if (!v || !out_scr) return 0;
+    if (!(K > 1e-6f) || !(sx_eff > 1e-6f) || !(sy_eff > 1e-6f) || !(sz_eff > 1e-6f)) return 0;
+    float z_gl = v[2] * sz_eff;
+    if (!(z_gl < -2.0f)) return 0;
+    float depth = -z_gl;
+    out_scr[0] = (v[0] * K * sx_eff) / depth;
+    out_scr[1] = (v[1] * K * sy_eff) / depth;
+    out_scr[2] = z_gl;
+    return 1;
+}
+
+int ws_reproject_screen(const WS_CAM *cam_from, float K_from, const WS_CAM *cam_to, float K_to,
+                        const float p_from[3], float out_to[3]) {
+    if (!cam_from || !cam_to || !p_from || !out_to) return 0;
+    if (!cam_from->valid || !cam_to->valid) return 0;
+    if (!(p_from[2] < -2.0f)) return 0;
+    float v_from[3], wpos[3], v_to[3];
+    ws_unproject_view(p_from[0], p_from[1], p_from[2], K_from,
+                      cam_from->sx_eff, cam_from->sy_eff, cam_from->sz_eff, v_from);
+    ws_view_to_world_pos(cam_from, v_from, wpos);
+    ws_world_to_view_pos(cam_to, wpos, v_to);
+    return ws_project_view(v_to, K_to, cam_to->sx_eff, cam_to->sy_eff, cam_to->sz_eff, out_to);
+}
+
 void ws_world_to_view_dir(const WS_CAM *cam, const float wdir[3], float vdir[3]) {
     if (!cam || !cam->valid) {
         vdir[0] = wdir[0]; vdir[1] = wdir[1]; vdir[2] = wdir[2];

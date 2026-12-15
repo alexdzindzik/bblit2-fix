@@ -27,6 +27,43 @@ int light_build_frame(const WS_CAM *cam, float sun_azim_deg, float sun_elev_deg,
 void light_shade_cartoon(const float c[3], const float n[3], const float v[3],
                          const float L[3], const float up[3], float volume, float rim, float out[3]);
 
+typedef enum {
+    LIGHT_ERA_DEFAULT = 0,      // Granwich / Hub / Futuro
+    LIGHT_ERA_AZTEC_OUT = 1,    // Asteca exterior / chefe
+    LIGHT_ERA_AZTEC_TEMPLE = 2, // Templos e interiores astecas
+    LIGHT_ERA_VIKING = 3,       // Era Viking
+    LIGHT_ERA_ARABIAN = 4,      // Era Arabe
+    LIGHT_ERA_TRANSYLVANIA = 5, // Transilvania
+    LIGHT_ERA_COUNT = 6
+} LIGHT_ERA;
+
+typedef enum {
+    LIGHT_PRESET_AUTO = 0,         // Auto (Era)
+    LIGHT_PRESET_MANUAL = 1,       // Manual (valores do INI / sliders)
+    LIGHT_PRESET_DEFAULT = 2,      // Padrao (Granwich)
+    LIGHT_PRESET_TEMPLE = 3,       // Templo (Asteca interior)
+    LIGHT_PRESET_ARABIAN = 4,      // Arabe
+    LIGHT_PRESET_VIKING = 5,       // Viking
+    LIGHT_PRESET_TRANSYLVANIA = 6, // Transilvania
+    LIGHT_PRESET_COUNT = 7
+} LIGHT_PRESET;
+
+typedef struct {
+    int sun_azim, sun_elev, sun_str, shadows, emis, water, gold, spec, fog, fog_start, fog_end;
+    float sun_tint[3];
+    float shadow_tint[3];
+    float fog_tint[3];
+} LIGHT_PROFILE;
+
+int light_era_from_bze(const char *path);
+int light_era_from_level(int level_num);
+const char *light_era_name(int era);
+void light_profile_for_era(int era, LIGHT_PROFILE *out);
+void light_profile_for_preset(int preset, int era, const LIGHT_PROFILE *manual, LIGHT_PROFILE *out);
+void light_shade_cartoon_tinted(const float c[3], const float n[3], const float v[3],
+                                const float L[3], const float up[3], float volume, float rim,
+                                const float sun_tint[3], const float sh_tint[3], float out[3]);
+
 #define LIGHT_MAX_PTS 8
 
 typedef struct {

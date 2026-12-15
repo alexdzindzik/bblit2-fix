@@ -161,6 +161,71 @@ int main(void) {
     npt = light_collect_emissives(L_cmd, L_n, NULL, 400.0f, 3.75f, 6.0f, 1.0f, pts, 4);
     CHECK(npt == 4 && fabsf(pts[0].pos[2]) < fabsf(pts[3].pos[2]));
 
+    // 6. Deteccao automatica de era por caminho .BZE e indice de fase (tabela 0x4cddc8)
+    CHECK(light_era_from_bze("..\\BZE\\GRANNY.BZE;1") == LIGHT_ERA_DEFAULT);
+    CHECK(light_era_from_bze("..\\bze\\zoo.bze") == LIGHT_ERA_DEFAULT);
+    CHECK(light_era_from_bze("..\\BZE\\FWCA01.BZE;1") == LIGHT_ERA_DEFAULT);
+    CHECK(light_era_from_bze("..\\BZE\\AZCA01.BZE;1") == LIGHT_ERA_AZTEC_OUT);
+    CHECK(light_era_from_bze("..\\BZE\\AZR01.BZE;1") == LIGHT_ERA_AZTEC_TEMPLE);
+    CHECK(light_era_from_bze("..\\BZE\\AZQ01.BZE;1") == LIGHT_ERA_AZTEC_TEMPLE);
+    CHECK(light_era_from_bze("..\\BZE\\AZBOSS01.BZE;1") == LIGHT_ERA_AZTEC_TEMPLE);
+    CHECK(light_era_from_bze("..\\BZE\\AZCASG03.BZE;1") == LIGHT_ERA_AZTEC_TEMPLE);
+    CHECK(light_era_from_bze("..\\BZE\\VICA01.BZE;1") == LIGHT_ERA_VIKING);
+    CHECK(light_era_from_bze("..\\BZE\\ARCA02.BZE;1") == LIGHT_ERA_ARABIAN);
+    CHECK(light_era_from_bze("..\\BZE\\TRCA01.BZE;1") == LIGHT_ERA_TRANSYLVANIA);
+    CHECK(light_era_from_bze("..\\BZE\\LOADING.BZE;1") == -1);
+    CHECK(light_era_from_bze("..\\BZE\\TITLE.BZE;1") == -1);
+    CHECK(light_era_from_bze("..\\BZE\\CCINTRO.BZE;1") == -1);
+    CHECK(light_era_from_bze("..\\BZE\\MUSIC.XA;1") == -1);
+
+    CHECK(light_era_from_level(4) == LIGHT_ERA_DEFAULT);
+    CHECK(light_era_from_level(6) == LIGHT_ERA_AZTEC_OUT);
+    CHECK(light_era_from_level(7) == LIGHT_ERA_AZTEC_TEMPLE);
+    CHECK(light_era_from_level(12) == LIGHT_ERA_AZTEC_TEMPLE);
+    CHECK(light_era_from_level(13) == LIGHT_ERA_AZTEC_TEMPLE);
+    CHECK(light_era_from_level(15) == LIGHT_ERA_AZTEC_TEMPLE);
+    CHECK(light_era_from_level(17) == LIGHT_ERA_VIKING);
+    CHECK(light_era_from_level(28) == LIGHT_ERA_ARABIAN);
+    CHECK(light_era_from_level(55) == LIGHT_ERA_TRANSYLVANIA);
+    CHECK(light_era_from_level(0) == -1 && light_era_from_level(1) == -1);
+    CHECK(light_era_from_level(83) == -1 && light_era_from_level(-1) == -1);
+
+    // 7. Perfis de iluminacao e tingimento cartoon por era
+    LIGHT_PROFILE prof, manual;
+    memset(&manual, 0, sizeof manual);
+    manual.sun_azim = 180; manual.sun_elev = 50; manual.sun_str = 66;
+    manual.shadows = 77; manual.emis = 55; manual.water = 44;
+    manual.gold = 33; manual.spec = 22; manual.fog = 11;
+    manual.fog_start = 2000; manual.fog_end = 9000;
+
+    light_profile_for_preset(LIGHT_PRESET_AUTO, LIGHT_ERA_AZTEC_TEMPLE, &manual, &prof);
+    CHECK(prof.sun_str <= 40 && prof.emis >= 85);
+
+    light_profile_for_preset(LIGHT_PRESET_ARABIAN, LIGHT_ERA_DEFAULT, &manual, &prof);
+    CHECK(prof.sun_tint[0] > prof.sun_tint[2]);
+
+    light_profile_for_preset(LIGHT_PRESET_TRANSYLVANIA, LIGHT_ERA_DEFAULT, &manual, &prof);
+    CHECK(prof.sun_tint[2] > prof.sun_tint[0]);
+
+    light_profile_for_preset(LIGHT_PRESET_VIKING, LIGHT_ERA_DEFAULT, &manual, &prof);
+    CHECK(prof.fog >= 40 && prof.water >= 70);
+
+    light_profile_for_preset(LIGHT_PRESET_DEFAULT, LIGHT_ERA_TRANSYLVANIA, &manual, &prof);
+    CHECK(prof.sun_azim == 225 && prof.sun_str == 70);
+
+    light_profile_for_preset(LIGHT_PRESET_MANUAL, LIGHT_ERA_AZTEC_TEMPLE, &manual, &prof);
+    CHECK(prof.sun_azim == 180 && prof.shadows == 77 && prof.sun_tint[0] > 1.0f);
+
+    float neu[3], warm[3], cool[3];
+    light_shade_cartoon_tinted(base, n_lit, v, L, up, 0.8f, 0.0f, NULL, NULL, neu);
+    CHECK(nearf(neu[0], lit[0], 1e-5f) && nearf(neu[1], lit[1], 1e-5f) && nearf(neu[2], lit[2], 1e-5f));
+    LIGHT_PROFILE p_arab, p_tran;
+    light_profile_for_era(LIGHT_ERA_ARABIAN, &p_arab);
+    light_profile_for_era(LIGHT_ERA_TRANSYLVANIA, &p_tran);
+    light_shade_cartoon_tinted(base, n_lit, v, L, up, 0.8f, 0.0f, p_arab.sun_tint, p_arab.shadow_tint, warm);
+    light_shade_cartoon_tinted(base, n_lit, v, L, up, 0.8f, 0.0f, p_tran.sun_tint, p_tran.shadow_tint, cool);
+    CHECK(warm[0] > cool[0] && cool[2] > warm[2]);
+
     printf("test_lighting: %d/%d verificacoes ok\n", g_run - g_fail, g_run);
     return g_fail != 0;
 }

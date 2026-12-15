@@ -91,6 +91,22 @@ int main(void) {
     mir_r[4] = (short)(-mir_r[4]);
     CHECK(ws_cam_extract(mir_r, o, &cam) == 0 && cam.valid == 0);
 
+    // 5. Ida e volta ws_unproject_view -> ws_project_view e reprojecao entre camB e camA
+    float scr0[3] = { 180.0f, -90.0f, -1200.0f }, v_unproj[3], scr_rt[3];
+    ws_unproject_view(scr0[0], scr0[1], scr0[2], 400.0f, camA.sx_eff, camA.sy_eff, camA.sz_eff, v_unproj);
+    CHECK(ws_project_view(v_unproj, 400.0f, camA.sx_eff, camA.sy_eff, camA.sz_eff, scr_rt) == 1);
+    CHECK(nearf(scr_rt[0], scr0[0], 1e-3f) && nearf(scr_rt[1], scr0[1], 1e-3f) && nearf(scr_rt[2], scr0[2], 1e-3f));
+
+    build_level_cam(25.0f, posB, r, o, 3.75f, 6.0f);
+    CHECK(ws_cam_extract(r, o, &camB) == 1);
+    float scrA[3], scrB2[3];
+    CHECK(ws_reproject_screen(&camB, 400.0f, &camA, 400.0f, scr0, scrA) == 1);
+    CHECK(ws_reproject_screen(&camA, 400.0f, &camB, 400.0f, scrA, scrB2) == 1);
+    CHECK(nearf(scrB2[0], scr0[0], 1e-2f) && nearf(scrB2[1], scr0[1], 1e-2f) && nearf(scrB2[2], scr0[2], 1e-2f));
+
+    float behind[3] = { 10.0f, 10.0f, -1.5f };
+    CHECK(ws_reproject_screen(&camB, 400.0f, &camA, 400.0f, behind, scrA) == 0);
+
     printf("test_worldspace: %d/%d verificacoes ok\n", g_run - g_fail, g_run);
     return g_fail != 0;
 }

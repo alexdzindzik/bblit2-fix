@@ -52,7 +52,7 @@
 #include "overlay.h"
 
 #ifndef FIX_VERSION
-#define FIX_VERSION "0.21.0"
+#define FIX_VERSION "0.23.0"
 #endif
 
 // ---------------------------------------------------------------- versões do bblit2.exe
@@ -72,8 +72,8 @@ static unsigned ga_map(unsigned a) {
 
 // ---------------------------------------------------------------- config / log
 static struct {
-    int enabled, log_gl, aspect, msaa, vsync, xinput, unlock_joy, a_enter, deadzone, cam_stick, swap_ab, language, game_res, background, debug, inv_stick, inv_trig, draw_dist, ssaa, mipmaps, aniso, actor_dist, auto_quality, lod_dist, force_gl, dump_tex, hd_tex, pad_prompts, menu_fill, hires_menu, menu_pad, menu_hd, center_menus, hud_hd, hud_shadow, hud_show_fps, fps, fps_jump, toon_outline, toon_width, toon_strength, toon_volume, toon_rim, toon_bounce, video_scene, keep_logs, hd_scene, stable_brightness, model_fix, analog_stick, analog_deadzone, analog_curve, rumble, terrain_max_lod, fov, cam_analog, cam_deadzone, cam_sens, cam_curve, cam_vert, cam_inv_y, force_aob, light_on, light_sun_azim, light_sun_elev, light_sun_str, light_shadows, light_sm_res, light_sm_radius, light_spec, light_fog, light_fog_start, light_fog_end, light_scenery_sh, light_emis, light_water, light_gold, double_sided_models;
-} cfg = { 1, 1, 2, 4, 1, 1, 0, 1, 30, 1, 0, -1, 1, 1, 0, 1, 1, 400, 2, 1, 16, 200, 1, 400, 1, 0, 1, 2, 1, 1, 1, 1, 1, 1, 45, 0, 0, 500, 1, 2, 85, 60, 30, 40, 1, 30, 1, 1, 1, 1, 15, 135, 100, 1, 100, 1, 15, 110, 140, 1, 0, 0, 1, 225, 48, 70, 70, 2048, 1800, 30, 35, 2400, 16000, 0, 65, 60, 40, 1 };
+    int enabled, log_gl, aspect, msaa, vsync, xinput, unlock_joy, a_enter, deadzone, cam_stick, swap_ab, language, game_res, background, debug, inv_stick, inv_trig, draw_dist, ssaa, mipmaps, aniso, actor_dist, auto_quality, lod_dist, force_gl, dump_tex, hd_tex, pad_prompts, menu_fill, hires_menu, menu_pad, menu_hd, center_menus, hud_hd, hud_shadow, hud_show_fps, fps, fps_jump, toon_outline, toon_width, toon_strength, toon_volume, toon_rim, toon_bounce, video_scene, keep_logs, hd_scene, stable_brightness, model_fix, analog_stick, analog_deadzone, analog_curve, rumble, terrain_max_lod, fov, cam_analog, cam_deadzone, cam_sens, cam_curve, cam_vert, cam_inv_y, force_aob, light_on, light_sun_azim, light_sun_elev, light_sun_str, light_shadows, light_sm_res, light_sm_radius, light_spec, light_fog, light_fog_start, light_fog_end, light_scenery_sh, light_emis, light_water, light_gold, double_sided_models, light_preset, light_hide_blob;
+} cfg = { 1, 1, 2, 4, 1, 1, 0, 1, 30, 1, 0, -1, 1, 1, 0, 1, 1, 400, 2, 1, 16, 200, 1, 400, 1, 0, 1, 2, 1, 1, 1, 1, 1, 1, 45, 0, 0, 500, 1, 2, 85, 60, 30, 40, 1, 30, 1, 1, 1, 1, 15, 135, 100, 1, 100, 1, 15, 110, 140, 1, 0, 0, 1, 225, 48, 70, 70, 2048, 1800, 30, 35, 2400, 16000, 0, 65, 60, 40, 1, 0, 1 };
 static int g_scene_rec;   // [fix] scene_rec=1: diagnóstico das cenas (quadros e fala no log), só para testes
 static int g_scene_fade = 1;   // [video] scene_fade=1: cenas fecham e abrem em 1 s, como no PS1, e a fala termina
 // pós-processamento [postfx]: valores em %
@@ -139,6 +139,9 @@ static void load_config(void) {
     cfg.toon_bounce   = ini_int("toon", "bounce_light", 40);    // 0.15: luz rebatida (cor do que está perto)
     if (cfg.toon_bounce < 0) cfg.toon_bounce = 0; else if (cfg.toon_bounce > 100) cfg.toon_bounce = 100;
     cfg.light_on        = ini_int("lighting", "enabled", 1) != 0;
+    cfg.light_preset    = ini_int("lighting", "preset", 0);
+    if (cfg.light_preset < 0) cfg.light_preset = 0; else if (cfg.light_preset >= LIGHT_PRESET_COUNT) cfg.light_preset = LIGHT_PRESET_COUNT - 1;
+    cfg.light_hide_blob = ini_int("lighting", "hide_blob_shadow", 1) != 0;
     cfg.light_sun_azim  = ini_int("lighting", "sun_azimuth", 225) % 360;
     if (cfg.light_sun_azim < 0) cfg.light_sun_azim += 360;
     cfg.light_sun_elev  = ini_int("lighting", "sun_elevation", 48);
@@ -307,9 +310,45 @@ static void game_log_flush(void) {                     // repetições pendentes
 }
 static volatile LONG g_level_loads;                   // "Level %d Loaded" do jogo: zera o pico de nós por fase
 static volatile LONG g_level_num = -1;                // número da última fase carregada (tabela em 0x4cddc8)
+static volatile LONG g_cur_era = LIGHT_ERA_DEFAULT;
+static void light_note_era(int era, const char *src) {
+    if (era < 0 || era >= LIGHT_ERA_COUNT) return;
+    LONG prev = InterlockedExchange(&g_cur_era, (LONG)era);
+    int log_it = (prev != (LONG)era);
+    if (src && light_era_from_bze(src) >= 0) {
+        static char last_bze[160];
+        EnterCriticalSection(&g_lock);
+        if (_stricmp(last_bze, src) != 0) {
+            snprintf(last_bze, sizeof last_bze, "%s", src);
+            log_it = 1;
+        }
+        LeaveCriticalSection(&g_lock);
+    }
+    if (log_it)
+        logf_("iluminacao: era detectada -> %s (%s)", light_era_name(era), src ? src : "?");
+}
+static void light_resolve_profile(LIGHT_PROFILE *out) {
+    LIGHT_PROFILE manual;
+    memset(&manual, 0, sizeof manual);
+    manual.sun_azim  = cfg.light_sun_azim;
+    manual.sun_elev  = cfg.light_sun_elev;
+    manual.sun_str   = cfg.light_sun_str;
+    manual.shadows   = cfg.light_shadows;
+    manual.emis      = cfg.light_emis;
+    manual.water     = cfg.light_water;
+    manual.gold      = cfg.light_gold;
+    manual.spec      = cfg.light_spec;
+    manual.fog       = cfg.light_fog;
+    manual.fog_start = cfg.light_fog_start;
+    manual.fog_end   = cfg.light_fog_end;
+    manual.sun_tint[0]    = 1.05f; manual.sun_tint[1]    = 1.03f; manual.sun_tint[2]    = 0.97f;
+    manual.shadow_tint[0] = 0.60f; manual.shadow_tint[1] = 0.69f; manual.shadow_tint[2] = 0.88f;
+    manual.fog_tint[0]    = 0.58f; manual.fog_tint[1]    = 0.62f; manual.fog_tint[2]    = 0.70f;
+    light_profile_for_preset(cfg.light_preset, (int)g_cur_era, &manual, out);
+}
 static void game_say(const char *tag, const char *fmt, const unsigned *args) {
     DWORD a = (DWORD)(size_t)fmt;
-    if (a == GA(0x4cec74)) { InterlockedIncrement(&g_level_loads); g_level_num = (LONG)args[0]; }   // "\nLevel %i Loaded, %s\n\n" (só 0x43696f)
+    if (a == GA(0x4cec74)) { InterlockedIncrement(&g_level_loads); g_level_num = (LONG)args[0]; light_note_era(light_era_from_level((int)args[0]), "game_say"); }   // "\nLevel %i Loaded, %s\n\n" (só 0x43696f)
     if (a < 0x481000 || a >= 0x640000 || g_gl_n >= GAME_LOG_MAX) return;   // o jogo também chama 0x40ae00 com números
     EnterCriticalSection(&g_lock);
     int i, h = (int)((a >> 2) & 255);
@@ -352,6 +391,7 @@ static DWORD crc32_buf(DWORD crc, const BYTE *p, size_t n) {
 // foram escritos, e a internacional (17/11/2000, ADDR_INT_CRC), pela tabela de tradução. Com qualquer outro arquivo o
 // mod fica desligado (o proxy do DirectInput continua funcionando).
 #define HOST_CRC 0x647dd079u
+static DWORD g_text_va, g_text_end;
 static int check_host(void) {
     char exe[MAX_PATH]; GetModuleFileNameA(NULL, exe, MAX_PATH);
     HANDLE h = CreateFileA(exe, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_EXISTING, 0, NULL);
@@ -367,9 +407,7 @@ static int check_host(void) {
     }
     int br = size == 880640 && crc == HOST_CRC, intl = size == ADDR_INT_SIZE && crc == ADDR_INT_CRC;
     g_host_aob = 0;
-    if (intl && !cfg.force_aob) { g_ga_code = addr_int_code; g_ga_ncode = ADDR_INT_CODE_N; g_ga_data = addr_int_data; g_ga_ndata = ADDR_INT_DATA_N; }
-    if ((!br && !intl) || cfg.force_aob) {
-        g_ga_code = NULL; g_ga_ncode = 0; g_ga_data = NULL; g_ga_ndata = 0;
+    {
         BYTE *base = (BYTE *)GetModuleHandleA(NULL);
         if (base) {
             IMAGE_DOS_HEADER *dos = (IMAGE_DOS_HEADER *)base;
@@ -379,21 +417,30 @@ static int check_host(void) {
                     IMAGE_SECTION_HEADER *sec = IMAGE_FIRST_SECTION(nt);
                     for (WORD i = 0; i < nt->FileHeader.NumberOfSections; i++, sec++) {
                         if (memcmp(sec->Name, ".text", 5) == 0 && sec->Misc.VirtualSize > 0) {
-                            unsigned tva = (unsigned)(ULONG_PTR)(base + sec->VirtualAddress);
-                            aob_resolve_anchors((const unsigned char *)(base + sec->VirtualAddress),
-                                                (size_t)sec->Misc.VirtualSize, tva, &g_aob);
+                            g_text_va = (DWORD)(ULONG_PTR)(base + sec->VirtualAddress);
+                            g_text_end = g_text_va + sec->Misc.VirtualSize;
                             break;
                         }
                     }
                 }
             }
         }
+    }
+    if (intl && !cfg.force_aob) { g_ga_code = addr_int_code; g_ga_ncode = ADDR_INT_CODE_N; g_ga_data = addr_int_data; g_ga_ndata = ADDR_INT_DATA_N; }
+    if ((!br && !intl) || cfg.force_aob) {
+        g_ga_code = NULL; g_ga_ncode = 0; g_ga_data = NULL; g_ga_ndata = 0;
+        if (g_text_va && g_text_end > g_text_va) {
+            aob_resolve_anchors((const unsigned char *)(size_t)g_text_va,
+                                (size_t)(g_text_end - g_text_va), (unsigned)g_text_va, &g_aob);
+        }
         if (g_aob.matched >= 5) {
             g_host_aob = 1;
-            logf_("exe: %s (%lu bytes, crc32 %08lx) -> modo AoB %s (%d/16 ancoras, %d globais | ws=%d draw64k=%d analog=%d rumble=%d cam=%d)",
+            logf_("exe: %s (%lu bytes, crc32 %08lx) -> modo AoB %s (%d/29 ancoras, %d/47 globais | ws=%d draw64k=%d analog=%d rumble=%d cam=%d world=%d pacer=%d tags=%d dbl=%d blob=%d)",
                   exe, size, crc, cfg.force_aob ? "forcado" : "variante", g_aob.matched, g_aob.globals_ok,
                   aob_has_widescreen(&g_aob), aob_has_draw64k(&g_aob), aob_has_analog(&g_aob),
-                  aob_has_rumble(&g_aob), aob_has_camera(&g_aob));
+                  aob_has_rumble(&g_aob), aob_has_camera(&g_aob), aob_has_worldspace(&g_aob),
+                  aob_has_pacer(&g_aob), aob_has_tags(&g_aob), aob_has_double_sided(&g_aob),
+                  aob_has_blob_shadow(&g_aob));
             return 1;
         }
     }
@@ -587,7 +634,9 @@ static int toon_pre_on(void) { return cfg.toon_outline || toon_light_on() || cfg
 // PlayStation) e a matriz da câmera já vem na escala da tela, sx = [0x639ef0] (largura 4:3 / 512; a linha de y traz a
 // correção de aspecto). Com K sozinho, o lado sai sx vezes maior que a profundidade e as formas "achatam".
 static float toon_keff(void) {
-    float K = *(volatile float *)GA(0x639eb4), sx = *(volatile float *)GA(0x639ef0);
+    DWORD ka = GA(0x639eb4), sa = GA(0x639ef0);
+    if (!ka || !sa) return 400.0f;
+    float K = *(volatile float *)ka, sx = *(volatile float *)sa;
     float k = K * (sx > 0.1f && sx < 100 ? sx : 1.0f);
     static float last;
     if (k != last && cfg.debug) { last = k; logf_("volume e sombras: K %.0f x escala %.3f = %.0f", K, sx, k); }
@@ -708,7 +757,8 @@ static void rec_close(void) {
     PT_TAB pt = g_pt_prev; g_pt_prev = g_pt_show; g_pt_show = g_pt_rec; g_pt_rec = pt;
     g_prev_ok = g_rec_ok; g_prev_t = g_show_t; g_prev_tick = g_show_tick;
     LARGE_INTEGER now; QueryPerformanceCounter(&now);
-    g_rec_ok = ok; g_show_t = now.QuadPart; g_show_tick = *(volatile DWORD *)GA(0x4d0708);
+    DWORD tk_a = GA(0x4d0708);
+    g_rec_ok = ok; g_show_t = now.QuadPart; g_show_tick = tk_a ? *(volatile DWORD *)tk_a : (g_prev_tick + 1);
     light_cam_snap();
     g_pair_ok = g_rec_ok && g_prev_ok && g_tag_on && g_show_tick == g_prev_tick + 1 && g_show_t > g_prev_t;
     if (g_pair_ok && g_extra_on) pair_prepare();
@@ -882,7 +932,7 @@ static void after_swap(void) {
         logf_("fps: %.1f (jogo %dx%d, janela %dx%d, interno x%d); 1%% pior %.1f em %d quadros%s", (g_frames - f0) * 1000.0 / (now - t0),
               g_gw, g_gh, g_winw, g_winh, g_S, low, g_ftn, sb);
         if (cfg.debug) { EnterCriticalSection(&g_lock); game_log_flush(); LeaveCriticalSection(&g_lock); }
-        if (cfg.debug) {                                 // limites internos do jogo (texturas e efeitos sonoros da fase)
+        if (cfg.debug && !g_host_aob) {                                 // limites internos do jogo (texturas e efeitos sonoros da fase)
             static int last[5] = { -1, -1, -1, -1, -1 };
             int v[5] = { *(volatile int *)GA(0x4d07a0), *(volatile int *)GA(0x48838c), *(volatile int *)GA(0x488390), *(volatile int *)GA(0x4d079c),
                          *(volatile short *)GA(0x63bb7a) };
@@ -900,7 +950,9 @@ static void after_swap(void) {
         a0 = now; af0 = g_frames;
         int focused = 0; { HWND fg = GetForegroundWindow(); DWORD pid = 0; if (fg) GetWindowThreadProcessId(fg, &pid); focused = pid == GetCurrentProcessId(); }
         // só dentro da fase (vídeos e menus rodam a outro ritmo)
-        if (pacer_slow_window(cfg.auto_quality, focused, *(volatile int *)GA(0x4d0800), g_fbo_ok, fps)) slow++; else slow = 0;
+        DWORD st_a = GA(0x4d0800);
+        int st = st_a ? *(volatile int *)st_a : 0;
+        if (pacer_slow_window(cfg.auto_quality, focused, st, g_fbo_ok, fps)) slow++; else slow = 0;
         if (slow >= 5) {
             slow = 0;
             if (cfg.ssaa > 1) cfg.ssaa = 1; else if (cfg.msaa > 2) cfg.msaa = 2; else if (cfg.msaa) cfg.msaa = 0; else fx.on = 0;
@@ -1062,8 +1114,12 @@ static const char *fx_fs_bright =                  // reduz 4x4 e guarda só o q
     "void main() {\n"
     "  vec3 c = (texture2D(tex, uv + px * vec2(-1.0, -1.0)).rgb + texture2D(tex, uv + px * vec2(1.0, -1.0)).rgb +\n"
     "            texture2D(tex, uv + px * vec2(-1.0, 1.0)).rgb + texture2D(tex, uv + px * vec2(1.0, 1.0)).rgb) * 0.25;\n"
-    "  float l = max(c.r, max(c.g, c.b));\n"
-    "  gl_FragColor = vec4(c * smoothstep(thr, thr + 0.25, l), 1.0);\n"
+    "  float lum = dot(c, vec3(0.299, 0.587, 0.114));\n"
+    "  float mx = max(c.r, max(c.g, c.b));\n"
+    "  float l = mix(lum, mx, 0.35);\n"
+    "  float t0 = max(thr, 0.78);\n"
+    "  float e = smoothstep(t0, min(t0 + 0.24, 1.02), l);\n"
+    "  gl_FragColor = vec4(c * (e * e), 1.0);\n"
     "}\n";
 static const char *fx_fs_blur =                    // gaussiana de 9 amostras em 5 leituras lineares
     "#version 110\n"
@@ -1091,7 +1147,8 @@ static const char *fx_fs_final =
     "    c = clamp(((b + d + f + h) * w + e) / (1.0 + 4.0 * w), 0.0, 1.0);\n"
     "  }\n"
     "  float cov = hud > 0.5 ? sqrt(clamp(texture2D(tex, uv).a, 0.0, 1.0)) : 0.0;\n"   // o HUD fica fora do bloom da cena
-    "  c += bloom * (1.0 - cov) * texture2D(btex, uv).rgb;\n"
+    "  vec3 badd = bloom * (1.0 - cov) * texture2D(btex, uv).rgb;\n"
+    "  c += badd * (1.0 - c * 0.65);\n"
     "  c = pow(clamp(c, 0.0, 1.0), vec3(gam));\n"            // brilho: gama, clareia os tons médios sem estourar o branco
     "  c = (c - 0.5) * con + 0.5;\n"
     "  float l = dot(c, vec3(0.2126, 0.7152, 0.0722));\n"
@@ -1463,6 +1520,7 @@ static void va_why(int k, const char *why) {        // debug: cada motivo de sa�
 // ajusta o retângulo r da imagem interna (vastate.c decide quando e onde)
 static void va_run(VA_RECT r) {
     if (g_va_mode != VA_SCENE) { va_why(1, "ajuste nas paletas"); return; }
+    if (!GA(0x63a050) || !GA(0x63a058) || !GA(0x63a060)) return;
     double hue = *(volatile double *)GA(0x63a050), sat = *(volatile double *)GA(0x63a058), val = *(volatile double *)GA(0x63a060);
     if (ca_is_identity(hue, sat, val)) { va_why(2, "menu Video no padrao"); return; }
     if (!g_va_ok || !g_fbo_ok || wglGetCurrentContext() != g_fbo_rc) {
@@ -1548,6 +1606,7 @@ static void bmp_small(const BYTE *px, int w, int h, int stride, int sw, int sh, 
 // IDirectSoundBuffer, +0x7c chegou ao fim). Posição real = voltas x tamanho + cursor, em segundos pela frequência e o
 // formato do buffer.
 static void scene_speech_log(const char *why) {
+    if (g_host_aob) return;
     BYTE *s = (BYTE *)(size_t)GA(0x5e5c00);
     BYTE st = *(volatile BYTE *)(size_t)GA(0x4d2902), id = *(volatile BYTE *)(size_t)GA(0x63bb7c);
     void *b = *(void **)(s + 0x78);
@@ -1569,7 +1628,7 @@ static void scene_speech_log(const char *why) {
           *(DWORD *)(s + 0x74), *(DWORD *)(s + 0x80), *(DWORD *)(s + 0x84));
 }
 static void scene_rec_check(void) {
-    if (!g_scene_rec || !g_gl_on || g_winw < 640 || g_winh < 360) return;
+    if (g_host_aob || !g_scene_rec || !g_gl_on || g_winw < 640 || g_winh < 360) return;
     static BYTE last_st = 0xff, last_id = 0xff; static DWORD last_fin = 0xffffffff;
     BYTE st = *(volatile BYTE *)(size_t)GA(0x4d2902), id = *(volatile BYTE *)(size_t)GA(0x63bb7c);
     DWORD fin = *(volatile DWORD *)(size_t)(GA(0x5e5c00) + 0x7c);
@@ -1651,7 +1710,7 @@ static void fade_draw(double a) {        // preto por cima da imagem final na ja
     if (x_BindFramebuffer) x_BindFramebuffer(GL_FRAMEBUFFER_EXT, (GLuint)fb);
 }
 static void speech_stop_check(void) {    // fala adiada: para no fim de verdade (ou some se outra fala tomou o lugar)
-    if (!g_speech_stop_at) return;
+    if (g_host_aob || !g_speech_stop_at) return;
     BYTE *s = (BYTE *)(size_t)GA(0x5e5c00);
     if (*(volatile BYTE *)(size_t)GA(0x4d2902) || *(DWORD *)(s + 0x20) != g_speech_stop_size) { g_speech_stop_at = 0; return; }
     LARGE_INTEGER now; QueryPerformanceCounter(&now);
@@ -1726,7 +1785,7 @@ static int __cdecl bbfix_level_load(int level, int mem) {   // 0x434730(fase, me
         logf_("cenas: troca %ld -> %d (fecha %d, abre %d)", g_level_num, nl, close, open);
     }
     int r = ((int (__cdecl *)(int, int))(size_t)GA(0x434730))(level, mem);
-    if (!r) g_level_num = nl;        // 0 = carregou ("Failed loading" se não); sem debug=1 não há a mensagem do jogo
+    if (!r) { g_level_num = nl; light_note_era(light_era_from_level(nl), "level_load"); }        // 0 = carregou ("Failed loading" se não); sem debug=1 não há a mensagem do jogo
     if (!r && cfg.debug) logf_("fase: %d carregada", nl);
     if (g_scene_fade && open) g_open_t0 = 0;
     return r;
@@ -3249,6 +3308,7 @@ static void medal_draw(void) {
 // barra do poder: no fim da silhueta, antes do medalhão, a moldura p_ com os mesmos vértices e texcoords da silhueta
 // (a imagem tem o tamanho dela)
 static void power_draw(void) {
+    if (g_host_aob) return;
     MEDAL *e = medal_find(sh_tex);
     if (!e) return;
     int slot = (int)(e - g_medal); POWER *p = &g_power[slot];
@@ -3284,6 +3344,7 @@ static void power_draw(void) {
 // a cada ~0,2 s); o mod desenha a largura do valor do poder (3 por unidade, hud_power_target) e a aproxima no tempo
 // (80 ms), mudando só a ponta de fora do preenchimento. O jogo não muda: é só o desenho
 static void power_smooth(int slot) {
+    if (g_host_aob) return;
     POWER *p = &g_power[slot];
     float sx = *(volatile float *)GA(0x639ef0);
     if (sh_n < 3 || !(sx > 0.1f && sx < 100)) return;
@@ -3607,7 +3668,8 @@ static void replay_cmd(const GR_CMD *c, void *ctx) {
 // com algum ponto sem par ou com salto grande (corte de câmera, teletransporte) sai inteiro como em B, para não esticar
 // triângulos. Salto: distância no espaço de vista > 0,5·|z| + fps_jump (unidades do mundo; K = [0x639eb4]).
 #define IP_MAPCAP 262144       // potência de 2 > 2·REC_CAP
-static int *g_ip_a, *g_ip_tc;  // por comando de B: vértice casado em A (−1 = como em B); TEXCOORD -> vértice seguinte
+static int *g_ip_a, *g_ip_tc;  // por comando de B: vértice casado em A (−1 = como em B, −2 = reprojetado); TEXCOORD -> vértice seguinte
+static float (*g_ip_reproj)[3];
 static IP_MAP g_map_a, g_map_bad;
 static double g_ip_alpha;
 static int g_toon_interp;      // contorno: o último quadro extra saiu interpolado (replay_ip)
@@ -3618,7 +3680,8 @@ enum { IP_W_OK, IP_W_NOPAIR, IP_W_INV, IP_W_BEHIND, IP_W_JUMP, IP_W_OBJ, IP_W_JU
 static struct { long ticks, vtx, keyed, nopair, inv, behind, jump, interp, bad_objs, cmd_max, spr, spr_interp; } g_ip_st;   // debug: contagens a cada ~5 s
 static int pair_alloc(void) {
     g_ip_a = malloc(sizeof(int) * REC_CAP); g_ip_tc = malloc(sizeof(int) * REC_CAP); g_ip_col = malloc(sizeof(int) * REC_CAP);
-    g_ip_why = malloc(REC_CAP); if (!g_ip_why) return 0;
+    g_ip_reproj = malloc(sizeof *g_ip_reproj * REC_CAP);
+    g_ip_why = malloc(REC_CAP); if (!g_ip_why || !g_ip_reproj) return 0;
     unsigned *k = malloc(sizeof(unsigned) * 2 * (IP_MAPCAP + 8192)); int *v = malloc(sizeof(int) * (IP_MAPCAP + 8192));
     for (int i = 0; i < 3; i++) { PT_TAB *t = i == 0 ? &g_pt_rec : i == 1 ? &g_pt_show : &g_pt_prev; t->e = malloc(sizeof(PT_ENT) * TAG_CAP); t->n = 0; if (!t->e) return 0; }
     if (!g_ip_a || !g_ip_tc || !g_ip_col || !k || !v) return 0;
@@ -3715,6 +3778,44 @@ static void pair_prepare(void) {
                 unsigned bg0, bg1; ip_bad_group(B[i].u[1], B[i].u[2] - 1, &bg0, &bg1);
                 if (ip_map_get(&g_map_bad, bg0, bg1) >= 0) { g_ip_a[i] = -1; g_ip_why[i] = IP_W_OBJ; }
             }
+    if (g_ip_reproj && g_cam_prev.valid && g_cam_show.valid && cam_cut == 0) {
+        int mode = 0, nv = 0, vi[4] = { 0 };
+        for (int i = 0; i < nb; i++) {
+            unsigned op = B[i].op & ~(unsigned)GR_RAW;
+            if (op == GR_CLEAR && B[i].u[0] == 0x0100u) break;   // HUD a partir daqui: não reprojetar
+            if (op == GR_BEGIN) { mode = (int)B[i].u[0]; nv = 0; continue; }
+            if (op == GR_END) { mode = 0; nv = 0; continue; }
+            if (op != GR_VERTEX || (mode != 4 && mode != 7)) continue;
+            int need = mode == 4 ? 3 : 4;
+            if (nv < need) vi[nv++] = i;
+            if (nv < need) continue;
+            nv = 0;
+            int has_unpaired = 0;
+            for (int k = 0; k < need; k++) if (g_ip_a[vi[k]] == -1) { has_unpaired = 1; break; }
+            if (!has_unpaired) continue;
+            float rp[4][3];
+            int all_ok = 1;
+            for (int k = 0; k < need; k++) {
+                int idx = vi[k];
+                if (g_ip_a[idx] != -1) continue;
+                float fb[3] = { (float)B[idx].d[0], (float)B[idx].d[1], (float)B[idx].d[2] };
+                if (!(fb[2] < -10.0f) || ip_behind(fb[2], sent) ||
+                    !ws_reproject_screen(&g_cam_show, g_cam_show_K, &g_cam_prev, g_cam_prev_K, fb, rp[k]) ||
+                    !(rp[k][2] < -10.0f) || ip_behind(rp[k][2], sent) || fabsf(rp[k][2] - fb[2]) >= 3000.0f) {
+                    all_ok = 0;
+                    break;
+                }
+            }
+            if (all_ok) {
+                for (int k = 0; k < need; k++) {
+                    int idx = vi[k];
+                    if (g_ip_a[idx] != -1) continue;
+                    memcpy(g_ip_reproj[idx], rp[k], sizeof rp[k]);
+                    g_ip_a[idx] = -2;
+                }
+            }
+        }
+    }
     for (int i = nb - 1, next = -1; i >= 0; i--) {        // TEXCOORD/COLOR -> vértice seguinte do mesmo glBegin
         unsigned op = B[i].op;
         if (op == GR_VERTEX) next = i;
@@ -3727,7 +3828,7 @@ static void pair_prepare(void) {
     for (int i = 0; i < nb; i++) {
         int spr = B[i].op == GR_VERTEX && B[i].u[2] && (B[i].u[1] & IP_K0_SPRITE);
         g_ip_st.spr += spr;
-        if (g_ip_a[i] >= 0) { g_ip_st.interp++; g_ip_st.spr_interp += spr; }
+        if (g_ip_a[i] >= 0 || g_ip_a[i] == -2) { g_ip_st.interp++; g_ip_st.spr_interp += spr; }
     }
     if (cfg.debug && g_ip_st.ticks >= 150) {
         logf_("fps: em %ld ticks: %ld vertices, %ld com chave, %ld sem par, %ld invisiveis em A, %ld atras da camera, %ld com salto, %ld interpolados (%.1f%%), %ld objetos fora; sprites: %ld com chave, %ld interpolados; comandos por tick: max %ld de %d, %ld ticks cheios",
@@ -3736,14 +3837,16 @@ static void pair_prepare(void) {
         memset(&g_ip_st, 0, sizeof g_ip_st); g_rec_full = 0;
     }
 }
-static void ip_point(int vb, float o[3]) {               // vértice vb de B, interpolado com o par em A
+static int ip_has_pair(int vb) { return g_ip_a[vb] >= 0 || g_ip_a[vb] == -2; }
+static void ip_point(int vb, float o[3]) {               // vértice vb de B, interpolado com o par em A (ou reprojeção)
     const GR_CMD *b = &g_show.cmd[vb];
     float fb[3] = { (float)b->d[0], (float)b->d[1], (float)b->d[2] };
-    ip_vertex(g_pt_prev.e[g_ip_a[vb]].p, fb, g_ip_alpha, o);
+    const float *pa = g_ip_a[vb] >= 0 ? g_pt_prev.e[g_ip_a[vb]].p : g_ip_reproj[vb];
+    ip_vertex(pa, fb, g_ip_alpha, o);
 }
 static void replay_cmd_ip(const GR_CMD *c, void *ctx) {
     int i = (int)(c - g_show.cmd);
-    if (g_ip_tint && c->op == GR_COLOR && g_ip_col[i] >= 0 && g_ip_a[g_ip_col[i]] < 0) {
+    if (g_ip_tint && c->op == GR_COLOR && g_ip_col[i] >= 0 && !ip_has_pair(g_ip_col[i])) {
         // azul = sem chave; vermelho = sem par; ciano = invisível em A; magenta = atrás da câmera; amarelo = salto;
         // laranja = objeto fora por causa de outro ponto
         static const GLfloat tint[6][3] = { { 1, .2f, .2f }, { 1, .2f, .2f }, { .2f, 1, 1 }, { 1, .2f, 1 }, { 1, 1, .2f }, { 1, .55f, .1f } };
@@ -3752,8 +3855,8 @@ static void replay_cmd_ip(const GR_CMD *c, void *ctx) {
         else h_Color4f(tint[w][0], tint[w][1], tint[w][2], (GLfloat)c->d[3]);
         return;
     }
-    if (c->op == GR_VERTEX && g_ip_a[i] >= 0) { float o[3]; ip_point(i, o); g_vtx_pow = (unsigned char)c->d[5]; g_vtx_cls = (unsigned char)c->d[4]; toon_vertex_color(c); h_Vertex3fv(o); return; }
-    if (c->op == GR_TEXCOORD && g_ip_tc[i] >= 0 && g_ip_a[g_ip_tc[i]] >= 0) {
+    if (c->op == GR_VERTEX && ip_has_pair(i)) { float o[3]; ip_point(i, o); g_vtx_pow = (unsigned char)c->d[5]; g_vtx_cls = (unsigned char)c->d[4]; toon_vertex_color(c); h_Vertex3fv(o); return; }
+    if (c->op == GR_TEXCOORD && g_ip_tc[i] >= 0 && ip_has_pair(g_ip_tc[i])) {
         float o[3]; double t[4]; ip_point(g_ip_tc[i], o); ip_texcoord(c->d, o[2], t);
         h_TexCoord4f((GLfloat)t[0], (GLfloat)t[1], (GLfloat)t[2], (GLfloat)t[3]);
         return;
@@ -3982,7 +4085,7 @@ static const char *light_fs_shadow =
 static const char *light_fs_scene =
     "#version 110\n"
     "uniform sampler2D htex; uniform sampler2D dtex; uniform sampler2D mtex; uniform sampler2D stex; uniform sampler2D smtex;\n"
-    "uniform vec4 box, orr; uniform vec3 kscale, sdir, udir;\n"
+    "uniform vec4 box, orr; uniform vec3 kscale, sdir, udir, sun_col, sh_col_u, fog_col_u;\n"
     "uniform vec2 px; uniform float ss, zfar, texel_w, sm_res;\n"
     "uniform float sun_str, sh_str, spec_str, fog_str, fog_start, fog_end, usescene, hud, dbg, obj_recv, u_time;\n"
     "uniform vec3 cam_pos, cam_r0, cam_r1, cam_r2;\n"
@@ -4061,11 +4164,11 @@ static const char *light_fs_scene =
     "  }\n"
     "  vec3 f = vec3(1.0);\n"
     "  if (m < 0.5) {\n"
-    "    vec3 sun_lift = mix(vec3(1.0), vec3(1.05, 1.03, 0.97), sun_str * 0.55);\n"
-    "    vec3 sh_col = vec3(0.60, 0.69, 0.88);\n"
-    "    f = mix(mix(vec3(1.0), sh_col, sh_str), sun_lift, sm_vis);\n"
+    "    vec3 sun_lift = mix(vec3(1.0), sun_col, sun_str * 0.60);\n"
+    "    f = mix(mix(vec3(1.0), sh_col_u, sh_str), sun_lift, sm_vis);\n"
     "  } else {\n"
-    "    f = mix(vec3(1.0), vec3(0.68, 0.75, 0.91), (1.0 - sm_vis) * sh_str * obj_recv);\n"
+    "    vec3 obj_sh = mix(sh_col_u, vec3(1.0), 0.20);\n"
+    "    f = mix(vec3(1.0), obj_sh, (1.0 - sm_vis) * sh_str * obj_recv);\n"
     "  }\n"
     "  float luma = dot(orig4.rgb, vec3(0.299, 0.587, 0.114));\n"
     "  float sat = max(max(orig4.r, orig4.g), orig4.b) - min(min(orig4.r, orig4.g), orig4.b);\n"
@@ -4097,20 +4200,32 @@ static const char *light_fs_scene =
     "        vec3 H = normalize(sdir + V);\n"
     "        float glint = smoothstep(0.93, 0.985, max(dot(wn_v, H), 0.0));\n"
     "        float shimmer = smoothstep(0.62, 0.95, 0.5 + 0.5 * w1 * w2);\n"
-    "        shaded += vec3(1.0, 0.98, 0.90) * (glint * 0.55 + shimmer * 0.08) * sm_vis * wmask;\n"
+    "        shaded += vec3(1.0, 0.98, 0.90) * (glint * 0.55 + shimmer * 0.08) * (0.55 + 0.45 * spec_str) * sm_vis * wmask;\n"
     "      }\n"
     "    }\n"
     "  }\n"
     "  if (m < 0.5 && fx2.z > 0.001) {\n"
-    "    float g_chr = smoothstep(0.50, 0.72, orig4.r) * smoothstep(0.34, 0.54, orig4.g)\n"
-    "                * smoothstep(0.18, 0.36, orig4.r - orig4.b)\n"
-    "                * smoothstep(0.08, 0.24, orig4.g - orig4.b)\n"
-    "                * smoothstep(0.02, 0.18, orig4.r - orig4.g);\n"
+    "    float g_chr = smoothstep(0.64, 0.84, orig4.r) * smoothstep(0.46, 0.68, orig4.g)\n"
+    "                * (1.0 - smoothstep(0.24, 0.42, orig4.b))\n"
+    "                * smoothstep(0.34, 0.52, orig4.r - orig4.b)\n"
+    "                * smoothstep(0.18, 0.34, orig4.g - orig4.b)\n"
+    "                * smoothstep(0.06, 0.24, orig4.r - orig4.g);\n"
     "    if (g_chr > 0.01) {\n"
     "      vec3 V = normalize(-P), H = normalize(sdir + V);\n"
-    "      float gspec = pow(max(dot(udir, H), 0.0), 10.0) * 0.22 + 0.05;\n"
-    "      shaded += vec3(1.0, 0.92, 0.65) * gspec * g_chr * fx2.z * sm_vis;\n"
+    "      float gspec = pow(max(dot(udir, H), 0.0), 18.0) * 0.24 * (0.40 + 0.60 * spec_str);\n"
+    "      shaded += vec3(1.0, 0.92, 0.65) * gspec * g_chr * fx2.z * sm_vis * (1.0 - shaded * 0.45);\n"
     "    }\n"
+    "  }\n"
+    "  if (m >= 0.5 && spec_str > 0.001) {\n"
+    "    vec2 step_px = px * max(1.0, ss);\n"
+    "    vec3 tx, ty, N = normalize(udir);\n"
+    "    if (tang(uv, vec2(step_px.x, 0.0), dz, P, tx) && tang(uv, vec2(0.0, step_px.y), dz, P, ty)) {\n"
+    "      vec3 cr = cross(tx, ty); float ln = length(cr);\n"
+    "      if (ln > 1e-5) { N = cr / ln; if (dot(N, -P) < 0.0) N = -N; }\n"
+    "    }\n"
+    "    vec3 H = normalize(sdir + normalize(-P));\n"
+    "    float ospec = pow(max(dot(N, H), 0.0), 28.0) * 0.05 * spec_str * sm_vis * (1.0 - smoothstep(0.55, 0.88, luma));\n"
+    "    shaded += sun_col * ospec * (1.0 - shaded * 0.65);\n"
     "  }\n"
     "  if (fx2.w > 0.5 && fx2.x > 0.001) {\n"
     "    vec3 pt_acc = vec3(0.0);\n"
@@ -4121,7 +4236,9 @@ static const char *light_fs_scene =
     "      att = att * att;\n"
     "      pt_acc += pt_col[k].rgb * (att * pt_col[k].a);\n"
     "    }\n"
-    "    shaded += orig4.rgb * pt_acc * (0.85 * fx2.x);\n"
+    "    float pt_cap = (1.0 - smoothstep(0.55, 0.96, luma) * 0.78) * (m >= 0.5 ? 0.52 : 1.0);\n"
+    "    vec3 add_lt = orig4.rgb * pt_acc * (0.72 * fx2.x * pt_cap);\n"
+    "    shaded += add_lt * (1.0 - shaded * 0.55);\n"
     "  }\n"
     "  shaded = clamp(shaded, 0.0, 1.0);\n"
     "  if (fog_str > 0.001) {\n"
@@ -4135,8 +4252,8 @@ static const char *light_fs_scene =
     "        vec4 sc = texture2D(htex, qu);\n"
     "        if (texture2D(dtex, qu).r >= 0.9999 && (hud < 0.5 || sc.a < 0.05)) { sky_acc += sc.rgb; sky_n += 1.0; }\n"
     "      }\n"
-    "      vec3 fog_col = sky_n > 0.0 ? (sky_acc / sky_n) : vec3(0.58, 0.62, 0.70);\n"
-    "      float fog_a = fog_t * fog_t * 0.45 * fog_str * (sky_n > 0.0 ? 1.0 : 0.35);\n"
+    "      vec3 fog_col = sky_n > 0.0 ? mix(sky_acc / sky_n, fog_col_u, 0.28) : fog_col_u;\n"
+    "      float fog_a = fog_t * fog_t * 0.45 * fog_str * (sky_n > 0.0 ? 1.0 : 0.42);\n"
     "      shaded = mix(shaded, fog_col, fog_a);\n"
     "    }\n"
     "  }\n"
@@ -4251,7 +4368,7 @@ static void light_shadow_pass(int n, const WS_CAM *cam, float K, const LIGHT_FRA
     glDisable(GL_POLYGON_OFFSET_FILL);
     x_BindFramebuffer(GL_FRAMEBUFFER_EXT, g_fbo);
 }
-static void light_scene_pass(const GLint vr[4], const float vo[4], float zfar, int scene, const WS_CAM *cam, float K, const LIGHT_FRAME *lf, const LIGHT_PT *pts, int npt) {
+static void light_scene_pass(const GLint vr[4], const float vo[4], float zfar, int scene, const WS_CAM *cam, float K, const LIGHT_FRAME *lf, const LIGHT_PT *pts, int npt, const LIGHT_PROFILE *prof) {
     GLuint dst_fb = 0, src_tex = 0;
     if (g_fx_ok && g_fx_fb[FX_FULL] && g_fx_w[FX_FULL] == g_fbo_w && g_fx_h[FX_FULL] == g_fbo_h) {
         dst_fb = g_fx_fb[FX_FULL]; src_tex = g_fx_tex[FX_FULL];
@@ -4284,17 +4401,20 @@ static void light_scene_pass(const GLint vr[4], const float vo[4], float zfar, i
     y_Uniform3f(y_GetUniformLocation(g_light_scn_prog, "kscale"), 1.0f / (K * cam->sx_eff), 1.0f / (K * cam->sy_eff), 1.0f / cam->sz_eff);
     y_Uniform3f(y_GetUniformLocation(g_light_scn_prog, "sdir"), lf->sun_view[0], lf->sun_view[1], lf->sun_view[2]);
     y_Uniform3f(y_GetUniformLocation(g_light_scn_prog, "udir"), lf->up_view[0], lf->up_view[1], lf->up_view[2]);
+    y_Uniform3f(y_GetUniformLocation(g_light_scn_prog, "sun_col"), prof->sun_tint[0], prof->sun_tint[1], prof->sun_tint[2]);
+    y_Uniform3f(y_GetUniformLocation(g_light_scn_prog, "sh_col_u"), prof->shadow_tint[0], prof->shadow_tint[1], prof->shadow_tint[2]);
+    y_Uniform3f(y_GetUniformLocation(g_light_scn_prog, "fog_col_u"), prof->fog_tint[0], prof->fog_tint[1], prof->fog_tint[2]);
     y_Uniform2f(y_GetUniformLocation(g_light_scn_prog, "px"), 1.0f / g_toon_w, 1.0f / g_toon_h);
     y_Uniform1f(y_GetUniformLocation(g_light_scn_prog, "ss"), (GLfloat)(g_S > 0 ? g_S : 1));
     y_Uniform1f(y_GetUniformLocation(g_light_scn_prog, "zfar"), zfar);
     y_Uniform1f(y_GetUniformLocation(g_light_scn_prog, "texel_w"), lf->texel_world);
     y_Uniform1f(y_GetUniformLocation(g_light_scn_prog, "sm_res"), (GLfloat)g_light_sm_res);
-    y_Uniform1f(y_GetUniformLocation(g_light_scn_prog, "sun_str"), cfg.light_sun_str / 100.0f);
-    y_Uniform1f(y_GetUniformLocation(g_light_scn_prog, "sh_str"), cfg.light_shadows / 100.0f);
-    y_Uniform1f(y_GetUniformLocation(g_light_scn_prog, "spec_str"), cfg.light_spec / 100.0f);
-    y_Uniform1f(y_GetUniformLocation(g_light_scn_prog, "fog_str"), cfg.light_fog / 100.0f);
-    y_Uniform1f(y_GetUniformLocation(g_light_scn_prog, "fog_start"), (GLfloat)cfg.light_fog_start);
-    y_Uniform1f(y_GetUniformLocation(g_light_scn_prog, "fog_end"), (GLfloat)cfg.light_fog_end);
+    y_Uniform1f(y_GetUniformLocation(g_light_scn_prog, "sun_str"), prof->sun_str / 100.0f);
+    y_Uniform1f(y_GetUniformLocation(g_light_scn_prog, "sh_str"), prof->shadows / 100.0f);
+    y_Uniform1f(y_GetUniformLocation(g_light_scn_prog, "spec_str"), prof->spec / 100.0f);
+    y_Uniform1f(y_GetUniformLocation(g_light_scn_prog, "fog_str"), prof->fog / 100.0f);
+    y_Uniform1f(y_GetUniformLocation(g_light_scn_prog, "fog_start"), (GLfloat)prof->fog_start);
+    y_Uniform1f(y_GetUniformLocation(g_light_scn_prog, "fog_end"), (GLfloat)prof->fog_end);
     y_Uniform1f(y_GetUniformLocation(g_light_scn_prog, "usescene"), scene ? 1.0f : 0.0f);
     y_Uniform1f(y_GetUniformLocation(g_light_scn_prog, "hud"), hud ? 1.0f : 0.0f);
     y_Uniform1f(y_GetUniformLocation(g_light_scn_prog, "dbg"), (GLfloat)g_light_dbg);
@@ -4306,7 +4426,7 @@ static void light_scene_pass(const GLint vr[4], const float vo[4], float zfar, i
     y_Uniform3f(y_GetUniformLocation(g_light_scn_prog, "cam_r0"), cam->r[0], cam->r[1], cam->r[2]);
     y_Uniform3f(y_GetUniformLocation(g_light_scn_prog, "cam_r1"), cam->r[3], cam->r[4], cam->r[5]);
     y_Uniform3f(y_GetUniformLocation(g_light_scn_prog, "cam_r2"), cam->r[6], cam->r[7], cam->r[8]);
-    y_Uniform4f(y_GetUniformLocation(g_light_scn_prog, "fx2"), cfg.light_emis / 100.0f, cfg.light_water / 100.0f, cfg.light_gold / 100.0f, (GLfloat)npt);
+    y_Uniform4f(y_GetUniformLocation(g_light_scn_prog, "fx2"), prof->emis / 100.0f, prof->water / 100.0f, prof->gold / 100.0f, (GLfloat)npt);
     for (int k = 0; k < npt && k < LIGHT_MAX_PTS; k++) {
         char pn[12] = "pt_pos[0]", cn[12] = "pt_col[0]";
         pn[7] = (char)('0' + k); cn[7] = (char)('0' + k);
@@ -4476,7 +4596,7 @@ static int toon_setup(HGLRC rc, int w, int h) {
     if (!toon_pre_on()) { toon_free(); return 0; }   // nenhum efeito sobrou: o pré-passe não serve
     return 1;
 }
-static void toon_pos(void *u, int vi, float p[3]) { (void)u; if (g_ip_a[vi] >= 0) ip_point(vi, p); }
+static void toon_pos(void *u, int vi, float p[3]) { (void)u; if (ip_has_pair(vi)) ip_point(vi, p); }
 static void toon_tc(void *u, int ti, float z, double t[4]) { (void)u; ip_texcoord(g_show.cmd[ti].d, z, t); }
 // passes 2 a 5 da luz rebatida: amostragem em meia resolução (AO0), desfoque horizontal (AO1) e vertical (AO0),
 // composição no FBO do jogo multiplicando a cor (só escurece), por baixo do que o jogo desenhou mais perto
@@ -4638,15 +4758,17 @@ static void toon_frame_run(int interp) {
         LARGE_INTEGER fq; QueryPerformanceFrequency(&fq); aoms = (float)((a1.QuadPart - a0.QuadPart) * 1000.0 / fq.QuadPart);
     }
     if (do_light_want && nvr == 1 && vo[0][0] != vo[0][1]) {
+        LIGHT_PROFILE prof;
+        light_resolve_profile(&prof);
         WS_CAM lcam; float lK = 400.0f; LIGHT_FRAME lf;
         if (light_get_cam(interp, &lcam, &lK) && lcam.valid &&
-            light_build_frame(&lcam, (float)cfg.light_sun_azim, (float)cfg.light_sun_elev,
+            light_build_frame(&lcam, (float)prof.sun_azim, (float)prof.sun_elev,
                               (float)cfg.light_sm_radius, (float)cfg.light_sm_radius * 0.45f,
                               12000.0f, g_light_sm_res, &lf)) {
             LIGHT_PT pts[LIGHT_MAX_PTS];
-            int npt = cfg.light_emis > 0 ? light_collect_emissives(g_show.cmd, g_show.n, interp ? &src : NULL, lK, lcam.sx_eff, lcam.sy_eff, lcam.sz_eff, pts, LIGHT_MAX_PTS) : 0;
-            if (cfg.light_shadows > 0 || g_light_dbg == 2) light_shadow_pass(n, &lcam, lK, &lf);
-            light_scene_pass(vr[0], vo[0], zfar, scene && g_toon_scn_ok, &lcam, lK, &lf, pts, npt);
+            int npt = prof.emis > 0 ? light_collect_emissives(g_show.cmd, g_show.n, interp ? &src : NULL, lK, lcam.sx_eff, lcam.sy_eff, lcam.sz_eff, pts, LIGHT_MAX_PTS) : 0;
+            if (prof.shadows > 0 || g_light_dbg == 2) light_shadow_pass(n, &lcam, lK, &lf);
+            light_scene_pass(vr[0], vo[0], zfar, scene && g_toon_scn_ok, &lcam, lK, &lf, pts, npt, &prof);
         }
     }
     if (do_ink) {
@@ -4717,10 +4839,14 @@ static int toon_vol_on(void) {
 static int toon_shade_prepare(int interp) {
     static LONGLONG keep_t; static int keep_ok, keep_n;   // última preparação sem interpolação (mesmo tick: mesmas cores)
     g_tv_dirty = 0;
-    static int keep_dbg, keep_lt, keep_az, keep_el, keep_vol, keep_rim;
+    static int keep_dbg, keep_lt, keep_az, keep_el, keep_vol, keep_rim, keep_pr, keep_era;
     int lt_on = light_active();
+    LIGHT_PROFILE prof;
+    light_resolve_profile(&prof);
+    int cur_era = (int)g_cur_era;
     if (!interp && keep_ok && keep_t == g_show_t && keep_dbg == g_toon_dbg && keep_lt == lt_on &&
-        keep_az == cfg.light_sun_azim && keep_el == cfg.light_sun_elev &&
+        keep_az == prof.sun_azim && keep_el == prof.sun_elev &&
+        keep_pr == cfg.light_preset && keep_era == cur_era &&
         keep_vol == cfg.toon_volume && keep_rim == cfg.toon_rim && toon_vol_on() && g_rec_ok)
         return g_toon_shaded = keep_n;
     keep_ok = 0; g_toon_shaded = 0;
@@ -4749,7 +4875,7 @@ static int toon_shade_prepare(int interp) {
     float c_up[3] = { 0.0f, 1.0f, 0.0f };
     if (use_cartoon && light_get_cam(interp, &ws_cam, &ws_K) && ws_cam.valid) {
         float sun_w[3], up_w[3] = { 0.0f, -1.0f, 0.0f };
-        ws_sun_from_angles((float)cfg.light_sun_azim, (float)cfg.light_sun_elev, sun_w);
+        ws_sun_from_angles((float)prof.sun_azim, (float)prof.sun_elev, sun_w);
         ws_world_to_view_dir(&ws_cam, sun_w, c_L);
         ws_world_to_view_dir(&ws_cam, up_w, c_up);
     } else use_cartoon = 0;
@@ -4765,12 +4891,12 @@ static int toon_shade_prepare(int interp) {
         const float *n = g_toon_nrm[i];
         if (n[0] == 0 && n[1] == 0 && n[2] == 0) continue;
         float p[3] = { (float)c->d[0], (float)c->d[1], (float)c->d[2] }, q[3];
-        if (interp && g_ip_a[i] >= 0) ip_point(i, p);
+        if (interp && ip_has_pair(i)) ip_point(i, p);
         toon_view(p[0], p[1], p[2], K, q);
         float l = sqrtf(q[0] * q[0] + q[1] * q[1] + q[2] * q[2]);
         if (!(l > 0)) continue;
         float v[3] = { -q[0] / l, -q[1] / l, -q[2] / l };
-        if (use_cartoon) light_shade_cartoon(col, n, v, c_L, c_up, vol, rim, g_toon_col[i]);
+        if (use_cartoon) light_shade_cartoon_tinted(col, n, v, c_L, c_up, vol, rim, prof.sun_tint, prof.shadow_tint, g_toon_col[i]);
         else toon_shade(col, n, v, toon_light_side, vol, rim, g_toon_col[i]);
         g_toon_colok[i] = 1; g_toon_shaded++;
         if (cfg.debug) {
@@ -4779,7 +4905,7 @@ static int toon_shade_prepare(int interp) {
         }
     }
     g_toon_colok_n = g_show.n;
-    if (!interp) { keep_ok = 1; keep_t = g_show_t; keep_n = g_toon_shaded; keep_dbg = g_toon_dbg; keep_lt = lt_on; keep_az = cfg.light_sun_azim; keep_el = cfg.light_sun_elev; keep_vol = cfg.toon_volume; keep_rim = cfg.toon_rim; }
+    if (!interp) { keep_ok = 1; keep_t = g_show_t; keep_n = g_toon_shaded; keep_dbg = g_toon_dbg; keep_lt = lt_on; keep_az = prof.sun_azim; keep_el = prof.sun_elev; keep_pr = cfg.light_preset; keep_era = cur_era; keep_vol = cfg.toon_volume; keep_rim = cfg.toon_rim; }
     if (cfg.debug) {
         static int nf; static double acc; LARGE_INTEGER t1, f; QueryPerformanceCounter(&t1); QueryPerformanceFrequency(&f);
         acc += (double)(t1.QuadPart - t0.QuadPart) * 1000.0 / (double)f.QuadPart;
@@ -5017,9 +5143,32 @@ static void prims_addr(void) {
     bbfix_pool_used_addr = GA(0x4d084c);
     for (int k = 0; k < PRIM_N; k++) bbfix_prim_fn[k] = GA(g_prims[k].fn);
 }
+static int light_should_hide_blob(void) {
+    if (!cfg.light_hide_blob || !light_active()) return 0;
+    LIGHT_PROFILE prof;
+    light_resolve_profile(&prof);
+    return prof.shadows > 0;
+}
+static void __cdecl bbfix_blob_shadow(void *list) {
+    if (light_should_hide_blob()) return;
+    ((void (__cdecl *)(void *))(size_t)(g_host_aob ? g_aob.blob_shadow_fn : GA(0x464410)))(list);
+}
+static void install_blob_shadow_hook(void) {
+    if (g_host_aob) {
+        if (!aob_has_blob_shadow(&g_aob)) {
+            logf_("iluminacao (AoB): gancho da sombra PS1 indisponivel nesta versao");
+            return;
+        }
+        int ok = patch_call_raw(g_aob.blob_shadow_call, g_aob.blob_shadow_fn, (void *)bbfix_blob_shadow);
+        logf_("iluminacao (AoB): gancho da sombra PS1 %s (hide=%d)", ok ? "instalado" : "falhou", cfg.light_hide_blob);
+        return;
+    }
+    int ok = patch_call(0x401427, 0x464410, (void *)bbfix_blob_shadow);
+    logf_("iluminacao: gancho da sombra PS1 %s (hide=%d)", ok ? "instalado" : "falhou", cfg.light_hide_blob);
+}
 static void prims_refresh(void) {
     static int last = -1, direct = -1;
-    if (!g_tag_on) return;
+    if (!g_tag_on || g_host_aob) return;
     if (!bbfix_pool_used_addr) prims_addr();
     if (direct < 0) direct = patch_call(0x4281a3, 0x427be0, (void *)g_prim_wrap[PRIM_N - 1]);
     int n = 0;
@@ -5032,17 +5181,33 @@ static void prims_refresh(void) {
 }
 static void install_tags(void) {
     if (!g_rec_on) return;
-    static const DWORD rooms[] = { 0x4052df, 0x405314, 0x405349, 0x40537e, 0x4053b3, 0x4053e8, 0x405419, 0x405459 };
     int ok = 1;
-    for (size_t i = 0; i < sizeof rooms / sizeof *rooms; i++) ok &= patch_call(rooms[i], 0x405470, (void *)bbfix_room);
-    ok &= patch_call(0x464721, 0x406d90, (void *)bbfix_stub_a_edi) & patch_call(0x469b16, 0x406d90, (void *)bbfix_stub_a_esi);   // nó em edi / esi
-    ok &= patch_call(0x463f62, 0x406df0, (void *)bbfix_stub_b_esi) & patch_call(0x469ad5, 0x406df0, (void *)bbfix_stub_b_esi);
-    g_tag_on = ok;
-    logf_("fps: chaves do pool %s", ok ? "ligadas (cenario e modelos)" : "DESLIGADAS (chamada inesperada): sem interpolacao");
-    static const DWORD walks[] = { 0x4068a9, 0x406903, 0x406954 };   // caminhadas da árvore de salas
+    if (!g_host_aob) {
+        static const DWORD rooms[] = { 0x4052df, 0x405314, 0x405349, 0x40537e, 0x4053b3, 0x4053e8, 0x405419, 0x405459 };
+        for (size_t i = 0; i < sizeof rooms / sizeof *rooms; i++) ok &= patch_call(rooms[i], 0x405470, (void *)bbfix_room);
+        ok &= patch_call(0x464721, 0x406d90, (void *)bbfix_stub_a_edi) & patch_call(0x469b16, 0x406d90, (void *)bbfix_stub_a_esi);   // nó em edi / esi
+        ok &= patch_call(0x463f62, 0x406df0, (void *)bbfix_stub_b_esi) & patch_call(0x469ad5, 0x406df0, (void *)bbfix_stub_b_esi);
+        g_tag_on = ok;
+        logf_("fps: chaves do pool %s", ok ? "ligadas (cenario e modelos)" : "DESLIGADAS (chamada inesperada): sem interpolacao");
+    } else if (aob_has_tags(&g_aob)) {
+        for (int i = 0; i < g_aob.room_ncalls; i++) ok &= patch_call_raw(g_aob.room_calls[i], g_aob.room_fn, (void *)bbfix_room);
+        ok &= patch_call(0x464721, 0x406d90, (void *)bbfix_stub_a_edi) & patch_call(0x469b16, 0x406d90, (void *)bbfix_stub_a_esi);
+        ok &= patch_call(0x463f62, 0x406df0, (void *)bbfix_stub_b_esi) & patch_call(0x469ad5, 0x406df0, (void *)bbfix_stub_b_esi);
+        g_tag_on = ok;
+        logf_("fps (AoB): chaves do pool %s (%d blocos)", ok ? "ligadas (cenario e modelos)" : "DESLIGADAS (chamada inesperada)", g_aob.room_ncalls);
+    } else {
+        g_tag_on = 0;
+        logf_("fps (AoB): chaves do pool indisponiveis nesta versao");
+    }
     int wk = 1;
-    for (size_t i = 0; i < sizeof walks / sizeof *walks; i++) wk &= patch_call(walks[i], 0x4052b0, (void *)bbfix_walk);
-    logf_("fps: corte do cenario alargado (x%.2f, y%.2f) %s", WALK_FX, WALK_FY, wk ? "ligado" : "com falha");
+    if (!g_host_aob) {
+        static const DWORD walks[] = { 0x4068a9, 0x406903, 0x406954 };   // caminhadas da árvore de salas
+        for (size_t i = 0; i < sizeof walks / sizeof *walks; i++) wk &= patch_call(walks[i], 0x4052b0, (void *)bbfix_walk);
+        logf_("fps: corte do cenario alargado (x%.2f, y%.2f) %s", WALK_FX, WALK_FY, wk ? "ligado" : "com falha");
+    } else if (aob_has_worldspace(&g_aob)) {
+        for (int i = 0; i < g_aob.walk_ncalls; i++) wk &= patch_call_raw(g_aob.walk_calls[i], g_aob.walk_fn, (void *)bbfix_walk);
+        logf_("worldspace/corte (AoB): %s (%d chamadas da arvore de salas)", wk ? "ligado" : "com falha", g_aob.walk_ncalls);
+    }
 }
 // Brilho do menu Vídeo: a barra volta para o valor como barra * 1.75 + 0.25 (0x41aed8, fim da rotina da barra
 // 0x41ac60, que antes limita a barra a 0..1), mas a ida (0x418cf9) é valor * 0.5, e a volta roda toda vez que a tela
@@ -5121,7 +5286,17 @@ static int __cdecl bbfix_cull_tri_obj(unsigned char *poly) {
     return r;
 }
 static void install_double_sided_models(void) {
-    if (g_host_aob) { logf_("modelos dupla face: ignorado no modo AoB (aguardando assinatura)"); return; }
+    if (g_host_aob) {
+        if (!aob_has_double_sided(&g_aob)) {
+            logf_("modelos dupla face (AoB): gancho indisponivel nesta versao");
+            return;
+        }
+        int n = 0, tot = g_aob.cull_quad_ncalls + g_aob.cull_tri_ncalls;
+        for (int i = 0; i < g_aob.cull_quad_ncalls; i++) n += patch_call_raw(g_aob.cull_quad_calls[i], g_aob.cull_quad_fn, (void *)bbfix_cull_quad_obj);
+        for (int i = 0; i < g_aob.cull_tri_ncalls; i++) n += patch_call_raw(g_aob.cull_tri_calls[i], g_aob.cull_tri_fn, (void *)bbfix_cull_tri_obj);
+        logf_("modelos dupla face (AoB): %d/%d ganchos instalados (ativo=%d)", n, tot, cfg.double_sided_models);
+        return;
+    }
     static const DWORD qsites[4] = { 0x41f439, 0x41f587, 0x41fa6d, 0x41fba5 };
     static const DWORD tsites[4] = { 0x41f75f, 0x41f87a, 0x41fd9f, 0x41feaf };
     int n = 0;
@@ -5131,6 +5306,20 @@ static void install_double_sided_models(void) {
 }
 static void install_pacer(void) {
     if (!g_rec_on) return;
+    if (g_host_aob) {
+        if (!aob_has_pacer(&g_aob)) {
+            g_extra_on = 0;
+            logf_("fps (AoB): pacer indisponivel nesta versao, usando 30");
+            return;
+        }
+        if (!patch_call_raw(g_aob.pacer_call, g_aob.pacer_fn, (void *)bbfix_pacer)) {
+            g_extra_on = 0;
+            logf_("fps (AoB): chamada da espera do jogo nao encontrada, usando 30");
+        } else {
+            logf_("fps (AoB): pacer de quadros extras ligado");
+        }
+        return;
+    }
     char r[5]; DWORD rel = (DWORD)(ULONG_PTR)bbfix_pacer - (GA(0x4013a1) + 5);
     r[0] = (char)0xE8; memcpy(r + 1, &rel, 4);
     if (!patch_bytes(0x4013a1, "\xE8\x5A\x43\x01\x00", 5, r)) { g_rec_on = 0; logf_("fps: chamada da espera do jogo nao encontrada, usando 30"); }
@@ -6408,7 +6597,7 @@ static BOOL WINAPI h_EndPaint(HWND w, const PAINTSTRUCT *ps) { if (is_game_wnd(w
 // +0x10 item sob o mouse. Item: +0x2c texto, +0x6c tipo, +0x70/+0x74 x,y, +0x78/+0x7c largura/altura (640x480),
 // +0x110 próximo.
 static BYTE *fe_menu(void) {
-    if (g_gl_on) return NULL;                                  // em jogo (OpenGL na janela)
+    if (g_gl_on || g_host_aob) return NULL;                    // em jogo (OpenGL na janela) ou modo AoB
     int idx = *(volatile int *)GA(0x63972c);
     if (idx < 0 || idx > 64) return NULL;
     BYTE *d = *(BYTE **)(GA(0x639324) + 36 * idx);
@@ -6416,6 +6605,7 @@ static BYTE *fe_menu(void) {
     return d;
 }
 static void fe_dump(void) {
+    if (g_host_aob || !GA(0x4d0800) || !GA(0x63972c)) return;
     static int last_idx = -1; static BYTE *last_d; static DWORD last_t;
     static int ls = -99, li = -99; static void *lp = (void *)1;
     int st = *(volatile int *)GA(0x4d0800), ii = *(volatile int *)GA(0x63972c);
@@ -6796,6 +6986,7 @@ static void install_analog_pad(void) {
 // redefinir (5) ficam de fora, porque pedem uma tecla do teclado.
 typedef struct { BYTE *it; int row, x, y, w, h; } FEITEM;
 static int fe_collect(BYTE *d, FEITEM *o, int max) {
+    if (g_host_aob) return 0;
     int n = 0;
     for (int pn = 0; d && pn < 16 && !IsBadReadPtr(d, 0x20); pn++, d = *(BYTE **)(d + 0x18)) {
         BYTE *it = *(BYTE **)(d + 8);
@@ -6863,6 +7054,7 @@ static int m16_load_pack(M16_PACK *P) {
     return 1;
 }
 static int m16_load(void) {                            // algum pacote pronto?
+    if (g_host_aob) return 0;
     int any = 0;
     for (int k = 0; k < M16_PACKS; k++) any |= m16_load_pack(&g_m16p[k]);
     return any;
@@ -7065,7 +7257,7 @@ static void l16_capture(HDC d, LPCSTR t, int n, const RECT *rc) {
     l16_rows_set(&g_l16_rows, top, cnt, (rc->top - y) / 22, t, n);
 }
 static int l16_scan(void) {                           // a tela de carregar está na tela? (itens, lista, realce)
-    if (g_gl_on || !g_hwnd || !l16_load()) return 0;
+    if (g_host_aob || g_gl_on || !g_hwnd || !l16_load()) return 0;
     BYTE *d = fe_menu(); if (!d) return 0;
     enum { GMAX = 160 };
     static BYTE *its[GMAX], *hov[GMAX]; static char nms[GMAX][32]; static L16_GITEM gi[GMAX];
@@ -7321,7 +7513,7 @@ static int s16_load(void) {
     return 1;
 }
 static int s16_scan(void) {                           // a tela de Som está na tela? (itens, volumes, realce)
-    if (g_gl_on || !g_hwnd || !s16_load()) return 0;
+    if (g_host_aob || g_gl_on || !g_hwnd || !s16_load()) return 0;
     BYTE *d = fe_menu(); if (!d) return 0;
     enum { GMAX = 160 };
     static BYTE *its[GMAX], *hov[GMAX]; static char nms[GMAX][32]; static S16_GITEM gi[GMAX];
@@ -7529,7 +7721,7 @@ static int v16_row_state(int k) {                       // estado da linha k da 
     return v16_res_state(k, vis, chk, *(volatile WORD *)GA(0x639f90), *(volatile WORD *)GA(0x639f92), nw, nh);
 }
 static int v16_scan(void) {                           // a tela de Vídeo está na tela? (itens, marcações, realce)
-    if (g_gl_on || !g_hwnd || !v16_load()) return 0;
+    if (g_host_aob || g_gl_on || !g_hwnd || !v16_load()) return 0;
     BYTE *d = fe_menu(); if (!d) { g_v16_mouse = -1; return 0; }
     enum { GMAX = 160 };
     static BYTE *its[GMAX]; static char nms[GMAX][32]; static V16_GITEM gi[GMAX];
@@ -7810,7 +8002,7 @@ static int c16_load(void) {
     return 1;
 }
 static int c16_scan(void) {                           // uma das telas de Controles está na tela? (itens, menu, realce)
-    if (g_gl_on || !g_hwnd || !c16_load()) return 0;
+    if (g_host_aob || g_gl_on || !g_hwnd || !c16_load()) return 0;
     int menu = *(volatile int *)GA(0x63972c);
     if (!c16_menu(&g_c16k, menu)) { g_c16_mouse = -1; return 0; }   // fora dos Controles: nada de antes vale na volta
     BYTE *d = fe_menu(); if (!d) return 0;
@@ -8054,7 +8246,7 @@ static void fe_pad(void) {
     if (now - last < 10) return;
     last = now;
     BYTE *d = fe_menu();
-    if (!d || *(volatile int *)GA(0x639730) || !g_hwnd || !game_has_focus()) { prev = 0xffff; dir_prev = 0; padcur_apply(padcur_leave(&g_padcur)); return; }
+    if (!d || g_host_aob || *(volatile int *)GA(0x639730) || !g_hwnd || !game_has_focus()) { prev = 0xffff; dir_prev = 0; padcur_apply(padcur_leave(&g_padcur)); return; }
     if (!x_GetState) { static int tried; if (tried) return; tried = 1; init_xinput(); if (!x_GetState) return; }
     XSTATE st; int got = -1;
     for (DWORD i = 0; i < 4 && got < 0; i++) if (x_GetState(i, &st) == 0) got = (int)i;
@@ -8131,6 +8323,10 @@ static BOOL WINAPI h_GetVolumeInformationA(LPCSTR root, LPSTR name, DWORD nl, LP
 }
 static HANDLE WINAPI h_CreateFileA(LPCSTR f, DWORD a, DWORD sh, LPSECURITY_ATTRIBUTES sa, DWORD c, DWORD fl, HANDLE t) {
     HANDLE h = r_CreateFileA(f, a, sh, sa, c, fl, t);
+    if (h != INVALID_HANDLE_VALUE && f) {
+        int era = light_era_from_bze(f);
+        if (era >= 0) light_note_era(era, f);
+    }
     if (cfg.debug ? n_cf++ < 300 : (h == INVALID_HANDLE_VALUE && f && (strstr(f, "speech") || strstr(f, "SPEECH")) && n_cf++ < 20))
         logf_("CreateFileA(%s) -> %s", f ? f : "(null)", h == INVALID_HANDLE_VALUE ? "FALHOU" : "ok");
     return h;
@@ -8201,6 +8397,7 @@ static volatile LONG g_alloc_patched;   // 1 = alocador lendo g_node_count; -1 =
 static BYTE *g_node_pool;               // pool maior do mod (32767 nós de 0x78 bytes)
 static void diag_nodes(int *used, int *total, DWORD *base_out) {
     *used = -1; *total = 0; *base_out = 0;
+    if (g_host_aob) return;
     DWORD base = *(volatile DWORD *)GA(0x4d28c4);   // durante o carregamento a base volta a ser a da fase: aí vale a word do jogo
     short cnt = g_alloc_patched > 0 && base == (DWORD)(ULONG_PTR)g_node_pool ? g_node_count : *(volatile short *)GA(0x4d28c8);
     if (cnt <= 0 || !base) return;
@@ -8819,7 +9016,9 @@ static void install_object_hooks(void) {
 // do Xbox: um byte de ícone da fonte (button_prompts=2, ícones redesenhados) ou o nome ("A", "LB"...).
 static volatile BYTE g_kn_icon;  // a última chamada devolveu um ícone (o texto sai sem aspas)
 static int btn_for_scancode(int sc) {
-    const DWORD *keys = (const DWORD *)(GA(0x639f80) + 0x4c);     // teclas atuais do jogador 1 (config.pc na memória)
+    DWORD ka = GA(0x639f80);
+    if (!ka) return -1;
+    const DWORD *keys = (const DWORD *)(ka + 0x4c);     // teclas atuais do jogador 1 (config.pc na memória)
     int a = cfg.swap_ab ? BTN_B : BTN_A, b = cfg.swap_ab ? BTN_A : BTN_B;
     if (sc == (int)keys[K_JUMP]) return a;
     if (sc == (int)keys[K_KICK]) return BTN_X;
@@ -9034,20 +9233,24 @@ static void apply_fps_live(int want_fps) {
 }
 
 static void ov_pull_cfg(OV_VALUES *v) {
+    LIGHT_PROFILE prof;
+    light_resolve_profile(&prof);
     v->val[OV_LIGHT_ON]         = (cfg.light_on && !g_light_off) ? 1 : 0;
-    v->val[OV_LIGHT_AZIM]       = cfg.light_sun_azim;
-    v->val[OV_LIGHT_ELEV]       = cfg.light_sun_elev;
-    v->val[OV_LIGHT_SUN_STR]    = cfg.light_sun_str;
-    v->val[OV_LIGHT_SHADOWS]    = cfg.light_shadows;
+    v->val[OV_LIGHT_PRESET]     = cfg.light_preset;
+    v->val[OV_LIGHT_AZIM]       = prof.sun_azim;
+    v->val[OV_LIGHT_ELEV]       = prof.sun_elev;
+    v->val[OV_LIGHT_SUN_STR]    = prof.sun_str;
+    v->val[OV_LIGHT_SHADOWS]    = prof.shadows;
     v->val[OV_LIGHT_SM_RADIUS]  = cfg.light_sm_radius;
     v->val[OV_LIGHT_SCENERY_SH] = cfg.light_scenery_sh ? 1 : 0;
-    v->val[OV_LIGHT_EMIS]       = cfg.light_emis;
-    v->val[OV_LIGHT_WATER]      = cfg.light_water;
-    v->val[OV_LIGHT_GOLD]       = cfg.light_gold;
-    v->val[OV_LIGHT_SPEC]       = cfg.light_spec;
-    v->val[OV_LIGHT_FOG]        = cfg.light_fog;
-    v->val[OV_LIGHT_FOG_START]  = cfg.light_fog_start;
-    v->val[OV_LIGHT_FOG_END]    = cfg.light_fog_end;
+    v->val[OV_LIGHT_HIDE_BLOB]  = cfg.light_hide_blob ? 1 : 0;
+    v->val[OV_LIGHT_EMIS]       = prof.emis;
+    v->val[OV_LIGHT_WATER]      = prof.water;
+    v->val[OV_LIGHT_GOLD]       = prof.gold;
+    v->val[OV_LIGHT_SPEC]       = prof.spec;
+    v->val[OV_LIGHT_FOG]        = prof.fog;
+    v->val[OV_LIGHT_FOG_START]  = prof.fog_start;
+    v->val[OV_LIGHT_FOG_END]    = prof.fog_end;
 
     v->val[OV_FOV]              = cfg.fov;
     v->val[OV_TOON_OUTLINE]     = cfg.toon_outline ? 1 : 0;
@@ -9098,19 +9301,39 @@ static void ov_push_cfg(const OV_VALUES *v) {
     } else {
         cfg.light_on = want_light;
     }
-    cfg.light_sun_azim   = v->val[OV_LIGHT_AZIM];
-    cfg.light_sun_elev   = v->val[OV_LIGHT_ELEV];
-    cfg.light_sun_str    = v->val[OV_LIGHT_SUN_STR];
-    cfg.light_shadows    = v->val[OV_LIGHT_SHADOWS];
+    int prev_preset = cfg.light_preset;
+    cfg.light_preset     = v->val[OV_LIGHT_PRESET];
     cfg.light_sm_radius  = v->val[OV_LIGHT_SM_RADIUS];
     cfg.light_scenery_sh = v->val[OV_LIGHT_SCENERY_SH] ? 1 : 0;
-    cfg.light_emis       = v->val[OV_LIGHT_EMIS];
-    cfg.light_water      = v->val[OV_LIGHT_WATER];
-    cfg.light_gold       = v->val[OV_LIGHT_GOLD];
-    cfg.light_spec       = v->val[OV_LIGHT_SPEC];
-    cfg.light_fog        = v->val[OV_LIGHT_FOG];
-    cfg.light_fog_start  = v->val[OV_LIGHT_FOG_START];
-    cfg.light_fog_end    = v->val[OV_LIGHT_FOG_END];
+    cfg.light_hide_blob  = v->val[OV_LIGHT_HIDE_BLOB] ? 1 : 0;
+    if (cfg.light_preset != prev_preset && cfg.light_preset != LIGHT_PRESET_MANUAL) {
+        LIGHT_PROFILE prof;
+        light_resolve_profile(&prof);
+        cfg.light_sun_azim  = prof.sun_azim;
+        cfg.light_sun_elev  = prof.sun_elev;
+        cfg.light_sun_str   = prof.sun_str;
+        cfg.light_shadows   = prof.shadows;
+        cfg.light_emis      = prof.emis;
+        cfg.light_water     = prof.water;
+        cfg.light_gold      = prof.gold;
+        cfg.light_spec      = prof.spec;
+        cfg.light_fog       = prof.fog;
+        cfg.light_fog_start = prof.fog_start;
+        cfg.light_fog_end   = prof.fog_end;
+        ov_pull_cfg(&g_ov_val);
+    } else {
+        cfg.light_sun_azim  = v->val[OV_LIGHT_AZIM];
+        cfg.light_sun_elev  = v->val[OV_LIGHT_ELEV];
+        cfg.light_sun_str   = v->val[OV_LIGHT_SUN_STR];
+        cfg.light_shadows   = v->val[OV_LIGHT_SHADOWS];
+        cfg.light_emis      = v->val[OV_LIGHT_EMIS];
+        cfg.light_water     = v->val[OV_LIGHT_WATER];
+        cfg.light_gold      = v->val[OV_LIGHT_GOLD];
+        cfg.light_spec      = v->val[OV_LIGHT_SPEC];
+        cfg.light_fog       = v->val[OV_LIGHT_FOG];
+        cfg.light_fog_start = v->val[OV_LIGHT_FOG_START];
+        cfg.light_fog_end   = v->val[OV_LIGHT_FOG_END];
+    }
 
     if (cfg.fov != v->val[OV_FOV]) {
         cfg.fov = v->val[OV_FOV];
@@ -9523,6 +9746,7 @@ static void ov_frame(void) {
             else     ov_border(bx, by, bw, bh, 1.0f, 0.36f, 0.56f, 0.80f, 0.45f);
             char inner[36], vbuf[48];
             if (it->id == OV_SYS_FPS) ov_format_fps_value(val, g_monitor_hz, inner, sizeof inner);
+            else if (it->id == OV_LIGHT_PRESET) ov_format_light_preset(val, light_era_name((int)g_cur_era), inner, sizeof inner);
             else ov_format_value(it, val, inner, sizeof inner);
             snprintf(vbuf, sizeof vbuf, "< %s >", inner);
             float vw = ov_text_width(vbuf, tsc_sm), vh = g_ov_line_h * tsc_sm;
@@ -9601,11 +9825,11 @@ static void debug_keys(void) {
     prev2 = d2;
     static int prev3;
     int d3 = (GetAsyncKeyState(VK_F3) & 0x8000) != 0;
-    if (d3 && !prev3 && (GetAsyncKeyState(VK_CONTROL) & 0x8000) && (GetAsyncKeyState(VK_SHIFT) & 0x8000)) {
+    if (d3 && !prev3 && !g_host_aob && (GetAsyncKeyState(VK_CONTROL) & 0x8000) && (GetAsyncKeyState(VK_SHIFT) & 0x8000)) {
         // Ctrl+Shift+F3: barras mostradas pela metade (só a largura do desenho; a vida não muda e a barra volta sozinha)
         *(volatile short *)GA(0x4CF1AA) = 40; *(volatile short *)GA(0x4CF1BA) = 40;
         logf_("Ctrl+Shift+F3: barras mostradas em 40 de 80 (conferir o corte)");
-    } else if (d3 && !prev3 && (GetAsyncKeyState(VK_CONTROL) & 0x8000)) {   // Ctrl+F3: HUD preso na tela (conferir o HUD sem pausar)
+    } else if (d3 && !prev3 && !g_host_aob && (GetAsyncKeyState(VK_CONTROL) & 0x8000)) {   // Ctrl+F3: HUD preso na tela (conferir o HUD sem pausar)
         volatile unsigned char *v4 = (volatile unsigned char *)GA(0x4D28E4);   // variável 4 do script, bit 0 = manter o HUD
         *v4 ^= 1;
         logf_("Ctrl+F3: HUD %s", (*v4 & 1) ? "PRESO na tela" : "normal");
@@ -9809,29 +10033,37 @@ static void init(HMODULE self) {
     install_object_hooks();
     load_keymap();
     install_analog_pad();
+    hd_load_list();
+    cena_load_index();
+    {   char d[MAX_PATH]; snprintf(d, sizeof d, "%s\\hd", g_dir); DWORD at = GetFileAttributesA(d);
+        g_hud_dir = at != INVALID_FILE_ATTRIBUTES && (at & FILE_ATTRIBUTE_DIRECTORY);
+        if (cfg.hud_hd && g_hud_dir) logf_("HUD HD: pasta hd encontrada (texturas do HUD exportadas para hd\\hud\\fonte)"); }
+    menu_font_init();
     if (!g_host_aob) {
         install_node_pool();
         install_brilho();
         install_model_fix();
         install_double_sided_models();
-        hd_load_list();
-        cena_load_index();
-        {   char d[MAX_PATH]; snprintf(d, sizeof d, "%s\\hd", g_dir); DWORD at = GetFileAttributesA(d);
-            g_hud_dir = at != INVALID_FILE_ATTRIBUTES && (at & FILE_ATTRIBUTE_DIRECTORY);
-            if (cfg.hud_hd && g_hud_dir) logf_("HUD HD: pasta hd encontrada (texturas do HUD exportadas para hd\\hud\\fonte)"); }
+        install_blob_shadow_hook();
         install_pal_hook();
         install_pad_prompts();
         install_wide_i();
         install_text_hook();
-        menu_font_init();
         logf_("config: aspect=%d msaa=%d vsync=%d xinput=%d analog_stick=%d unlock_dinput_joystick=%d fps=%d", cfg.aspect, cfg.msaa, cfg.vsync, cfg.xinput, cfg.analog_stick, cfg.unlock_joy, cfg.fps);
         rec_init();
         install_pacer();
         install_scene_fade();
         install_tags();
     } else {
-        logf_("config (AoB): aspect=%d xinput=%d fov=%d draw_distance=%d object_distance=%d lod_distance=%d",
-              cfg.aspect, cfg.xinput, cfg.fov, cfg.draw_dist, cfg.actor_dist, cfg.lod_dist);
+        install_double_sided_models();
+        install_blob_shadow_hook();
+        if (aob_has_pacer(&g_aob) || aob_has_worldspace(&g_aob)) {
+            rec_init();
+            install_pacer();
+            install_tags();
+        }
+        logf_("config (AoB): aspect=%d xinput=%d fps=%d lighting=%d double_sided_models=%d fov=%d draw_distance=%d object_distance=%d lod_distance=%d",
+              cfg.aspect, cfg.xinput, cfg.fps, cfg.light_on, cfg.double_sided_models, cfg.fov, cfg.draw_dist, cfg.actor_dist, cfg.lod_dist);
     }
 }
 
