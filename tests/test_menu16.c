@@ -138,6 +138,18 @@ static void test_pick(void) {   // qual pacote vale para a tela: menu principal 
     const M16_LAYOUT *so_config[2] = { NULL, &C };         // sem o pacote do menu principal
     CHECK(m16_pick(so_config, 2, menu1, 5, map) == 1 && m16_pick(so_config, 2, menu0, 5, map) == -1);
     CHECK(m16_pick(packs, 0, menu1, 5, map) == -1 && m16_pick(NULL, 2, menu1, 5, map) == -1);
+
+    // Edicao internacional (EN, FR, DE) casa pacote PT-BR; com 5o botao Language visivel rejeita pack de 4
+    M16_GITEM en0[] = { { 4, 1, "1 Player" }, { 4, 1, "2 Players" }, { 4, 1, "Configuration" }, { 4, 1, "Load Game" }, { 4, 1, "Quit" } };
+    M16_GITEM fr0[] = { { 4, 1, "1 Joueur" }, { 4, 1, "2 Joueurs" }, { 4, 1, "Configuration" }, { 4, 1, "Charger une partie" }, { 4, 1, "Quitter" } };
+    M16_GITEM de0[] = { { 4, 1, "1 Spieler" }, { 4, 1, "2 Spieler" }, { 4, 1, "Konfiguration" }, { 4, 1, "Spiel laden" }, { 4, 1, "Ende" } };
+    CHECK(m16_pick(packs, 2, en0, 5, map) == 0 && map[4] == 4);
+    CHECK(m16_pick(packs, 2, fr0, 5, map) == 0 && map[3] == 3);
+    CHECK(m16_pick(packs, 2, de0, 5, map) == 0 && map[2] == 2);
+    M16_GITEM en1[] = { { 4, 1, "Controls" }, { 4, 1, "Video" }, { 4, 1, "Sound" }, { 4, 0, "Language" }, { 4, 1, "Back" } };
+    CHECK(m16_pick(packs, 2, en1, 5, map) == 1 && map[3] == 4);
+    en1[3].visible = 1;
+    CHECK(m16_pick(packs, 2, en1, 5, map) == -1);
 }
 
 static void test_tint(void) {                                   // letra branca vira a cor dada; o contorno escuro fica escuro

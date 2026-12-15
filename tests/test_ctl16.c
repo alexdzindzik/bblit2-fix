@@ -80,6 +80,27 @@ static void test_match_keyboard(void) {
     CHECK(!strcmp(g[S.back].name, "Voltar") && !strcmp(g[S.opt[3]].name, "Joystick") && !strcmp(g[S.label[0]].name, "Jogador configurar:"));
     g[n++] = (C16_GITEM){ 4, 1, 77, 190, 110, 141, "Controles" };   // a tela de Configuração não é esta
     CHECK(c16_match(&L, g, n, &S) == 0);
+
+    // Edicao internacional (EN, DE) casa com layout PT-BR
+    static const char *const act_en[13] = {
+        "Run", "Down", "Left", "Right", "Jump", "Kick / Spin", "Sneak / Pull a face",
+        "Call Bugs/Taz", "Switch player", "Action", "First View", "Move Camera Left", "Move Camera Right" };
+    C16_GITEM g_en[32]; int n_intl = menu_items(0, g_en);
+    for (int i = 0; i < 10; i++) g_en[1 + i].name = act_en[i];
+    g_en[11].name = act_en[10]; g_en[15].name = act_en[11]; g_en[16].name = act_en[12];
+    g_en[17].name = "Back"; g_en[18].name = "Player to configure:"; g_en[19].name = "Player one";
+    g_en[20].name = "Player two"; g_en[21].name = "Control type:"; g_en[22].name = "Keyboard"; g_en[23].name = "Joystick";
+    CHECK(c16_match(&L, g_en, n_intl, &S) == 1 && S.nrows == 13 && S.row[0] == 1 && S.back == 17);
+
+    static const char *const act_de[13] = {
+        "Rennen", "Runter", "Links", "Rechts", "Springen", "Treten", "Schleichen",
+        "Helden Rufen", "Helden Wechseln  ", "Aktion", "Ego-Perspektive", "Kamera nach links", "Kamera nach rechts" };
+    C16_GITEM g_de[32]; memcpy(g_de, g_en, sizeof g_de);
+    for (int i = 0; i < 10; i++) g_de[1 + i].name = act_de[i];
+    g_de[11].name = act_de[10]; g_de[15].name = act_de[11]; g_de[16].name = act_de[12];
+    g_de[17].name = "Zur\xfc" "ck"; g_de[18].name = "Einstellungen f\xfcr:"; g_de[19].name = "Spieler 1";
+    g_de[20].name = "Spieler 2"; g_de[21].name = "Steuerung ausw\xe4hlen:"; g_de[22].name = "Tastatur"; g_de[23].name = "Joystick";
+    CHECK(c16_match(&L, g_de, n_intl, &S) == 1 && S.nrows == 13 && S.row[8] == 9 && S.back == 17);
 }
 
 static void test_match_joystick(void) {

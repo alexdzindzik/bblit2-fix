@@ -10,7 +10,7 @@ static int g_fail, g_run;
 static void test_catalog_metadata(void) {
     int n = 0;
     const OV_ITEM *items = ov_all_items(&n);
-    CHECK(n == OV_ITEM_COUNT && n == 48 && OV_TAB_COUNT == 4);
+    CHECK(n == OV_ITEM_COUNT && n == 51 && OV_TAB_COUNT == 4);
     for (int i = 0; i < n; i++) {
         CHECK(items[i].id == i);
         CHECK(items[i].tab >= 0 && items[i].tab < OV_TAB_COUNT);
@@ -26,9 +26,9 @@ static void test_catalog_metadata(void) {
     }
     const OV_ITEM *tab0[OV_ITEM_COUNT], *tab1[OV_ITEM_COUNT], *tab2[OV_ITEM_COUNT], *tab3[OV_ITEM_COUNT];
     CHECK(ov_tab_items(OV_TAB_LIGHT, tab0, OV_ITEM_COUNT) == 16);
-    CHECK(ov_tab_items(OV_TAB_VISUAL, tab1, OV_ITEM_COUNT) == 14);
+    CHECK(ov_tab_items(OV_TAB_VISUAL, tab1, OV_ITEM_COUNT) == 15);
     CHECK(ov_tab_items(OV_TAB_PAD, tab2, OV_ITEM_COUNT) == 12);
-    CHECK(ov_tab_items(OV_TAB_SYS, tab3, OV_ITEM_COUNT) == 6);
+    CHECK(ov_tab_items(OV_TAB_SYS, tab3, OV_ITEM_COUNT) == 8);
     CHECK(strcmp(items[OV_SYS_DOUBLE_SIDED].ini_sec, "video") == 0);
     CHECK(strcmp(items[OV_SYS_DOUBLE_SIDED].ini_key, "double_sided_models") == 0);
     CHECK(items[OV_SYS_DOUBLE_SIDED].def_v == 1);
@@ -65,6 +65,34 @@ static void test_catalog_metadata(void) {
     CHECK(strcmp(buf, "Manual") == 0);
     ov_format_value(&items[OV_LIGHT_HIDE_BLOB], v.val[OV_LIGHT_HIDE_BLOB], buf, sizeof buf);
     CHECK(strcmp(buf, "LIGADO") == 0);
+
+    CHECK(strcmp(items[OV_FX_BLOOM_THR].ini_sec, "postfx") == 0);
+    CHECK(strcmp(items[OV_FX_BLOOM_THR].ini_key, "bloom_threshold") == 0);
+    CHECK(items[OV_FX_BLOOM_THR].def_v == 70 && items[OV_FX_BLOOM_THR].min_v == 30 && items[OV_FX_BLOOM_THR].max_v == 100);
+    ov_format_value(&items[OV_FX_BLOOM_THR], v.val[OV_FX_BLOOM_THR], buf, sizeof buf);
+    CHECK(strcmp(buf, "70%") == 0);
+
+    CHECK(strcmp(items[OV_SYS_BORDERLESS].ini_sec, "video") == 0);
+    CHECK(strcmp(items[OV_SYS_BORDERLESS].ini_key, "borderless") == 0);
+    CHECK(items[OV_SYS_BORDERLESS].def_v == 1);
+    ov_format_value(&items[OV_SYS_BORDERLESS], v.val[OV_SYS_BORDERLESS], buf, sizeof buf);
+    CHECK(strcmp(buf, "LIGADO") == 0);
+
+    CHECK(strcmp(items[OV_SYS_MONITOR].ini_sec, "video") == 0);
+    CHECK(strcmp(items[OV_SYS_MONITOR].ini_key, "monitor") == 0);
+    CHECK(items[OV_SYS_MONITOR].def_v == 0);
+    ov_format_value(&items[OV_SYS_MONITOR], v.val[OV_SYS_MONITOR], buf, sizeof buf);
+    CHECK(strcmp(buf, "Auto (Principal)") == 0);
+    ov_format_monitor_value(2, 2, buf, sizeof buf);
+    CHECK(strcmp(buf, "Monitor 2") == 0);
+    ov_format_monitor_value(5, 2, buf, sizeof buf);
+    CHECK(strcmp(buf, "Monitor 2") == 0);
+
+    for (int e = 0; e < 6; e++) {
+        float rgb[3] = { 0, 0, 0 };
+        ov_era_badge_color(e, rgb);
+        CHECK(rgb[0] > 0.1f && rgb[1] > 0.1f && rgb[2] > 0.1f);
+    }
 }
 
 static void test_combo_select_start_and_block(void) {
@@ -249,6 +277,30 @@ static void test_fps_presets_and_meter(void) {
     in.down = 0; ov_step(&st, &v, &in, 200, &act);
     in.right = 1; ov_step(&st, &v, &in, 220, &act);
     CHECK(act.changed && v.val[OV_SYS_FPS] == 90);
+    in.right = 0; ov_step(&st, &v, &in, 240, &act);
+
+    /* Teste de OV_SYS_MONITOR com monitor_count=2: cicla 0 -> 1 -> 2 -> 0 e 0 -> 2 */
+    st.monitor_count = 2;
+    in.down = 1; ov_step(&st, &v, &in, 260, &act); /* OV_SYS_HUD_SHADOW */
+    in.down = 0; ov_step(&st, &v, &in, 280, &act);
+    in.down = 1; ov_step(&st, &v, &in, 300, &act); /* OV_SYS_DOUBLE_SIDED */
+    in.down = 0; ov_step(&st, &v, &in, 320, &act);
+    in.down = 1; ov_step(&st, &v, &in, 340, &act); /* OV_SYS_BORDERLESS */
+    in.down = 0; ov_step(&st, &v, &in, 360, &act);
+    in.down = 1; ov_step(&st, &v, &in, 380, &act); /* OV_SYS_MONITOR */
+    in.down = 0; ov_step(&st, &v, &in, 400, &act);
+    CHECK(st.cursor == 5 && v.val[OV_SYS_MONITOR] == 0);
+    in.right = 1; ov_step(&st, &v, &in, 420, &act);
+    CHECK(act.changed && v.val[OV_SYS_MONITOR] == 1);
+    in.right = 0; ov_step(&st, &v, &in, 440, &act);
+    in.right = 1; ov_step(&st, &v, &in, 460, &act);
+    CHECK(act.changed && v.val[OV_SYS_MONITOR] == 2);
+    in.right = 0; ov_step(&st, &v, &in, 480, &act);
+    in.right = 1; ov_step(&st, &v, &in, 500, &act);
+    CHECK(act.changed && v.val[OV_SYS_MONITOR] == 0);
+    in.right = 0; ov_step(&st, &v, &in, 520, &act);
+    in.left = 1; ov_step(&st, &v, &in, 540, &act);
+    CHECK(act.changed && v.val[OV_SYS_MONITOR] == 2);
 
     /* Medidor de FPS + 1% low */
     OV_FPS_METER m; ov_fps_init(&m);

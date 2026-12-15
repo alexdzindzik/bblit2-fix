@@ -43,6 +43,14 @@ static void test_match(void) {
     CHECK(s16_match(&L, cross, 8, bar, minus, plus, &back) == 0);
     S16_GITEM hidden[8]; memcpy(hidden, g, sizeof g); hidden[7].visible = 0;
     CHECK(s16_match(&L, hidden, 8, bar, minus, plus, &back) == 0);   // sem o Voltar
+    S16_GITEM en[] = {
+        { 4, 0, -1, 0, "xxx" }, { 0, 1, 2, -1, "-" }, { 2, 1, -1, 0, "Music" }, { 0, 1, 2, 1, "+" },
+        { 0, 1, 5, -1, "-" }, { 2, 1, -1, 0, "Sound effects" }, { 0, 1, 5, 1, "+" }, { 4, 1, -1, 0, "Back" } };
+    CHECK(s16_match(&L, en, 8, bar, minus, plus, &back) == 1 && bar[0] == 2 && bar[1] == 5 && back == 7);
+    S16_GITEM de[] = {
+        { 4, 0, -1, 0, "xxx" }, { 0, 1, 2, -1, "-" }, { 2, 1, -1, 0, "Musik" }, { 0, 1, 2, 1, "+" },
+        { 0, 1, 5, -1, "-" }, { 2, 1, -1, 0, "Soundeffekte" }, { 0, 1, 5, 1, "+" }, { 4, 1, -1, 0, "Zur\xfc" "ck" } };
+    CHECK(s16_match(&L, de, 8, bar, minus, plus, &back) == 1 && bar[0] == 2 && bar[1] == 5 && back == 7);
 }
 
 static void test_fill_and_knob(void) {

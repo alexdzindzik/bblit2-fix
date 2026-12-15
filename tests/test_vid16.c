@@ -78,6 +78,17 @@ static void test_match(void) {
     CHECK(v16_match(&L, g, NG, &S) == 0);                        // falta uma resolução
     memcpy(g, G, sizeof G); g[5].name = "M\xfasica";
     CHECK(v16_match(&L, g, NG, &S) == 0);                        // a barra do Som
+    // Edicao internacional (EN, FR) casa com layout PT-BR
+    V16_GITEM g_en[NG]; memcpy(g_en, G, sizeof G);
+    g_en[5].name = "Brightness"; g_en[7].name = "Back";
+    g_en[13].name = "With 3D Card"; g_en[14].name = "Without 3D Card";
+    g_en[15].name = "Low"; g_en[16].name = "Medium"; g_en[17].name = "High";
+    CHECK(v16_match(&L, g_en, NG, &S) == 1 && S.opt[0] == 13 && S.opt[4] == 17 && S.bar == 5 && S.back == 7);
+    V16_GITEM g_fr[NG]; memcpy(g_fr, G, sizeof G);
+    g_fr[5].name = "Luminosit\xe9"; g_fr[7].name = "Retour";
+    g_fr[13].name = "Avec Carte 3D"; g_fr[14].name = "Sans Carte 3D";
+    g_fr[15].name = "Bas"; g_fr[16].name = "Moyen"; g_fr[17].name = "\xc9lev\xe9";
+    CHECK(v16_match(&L, g_fr, NG, &S) == 1 && S.opt[0] == 13 && S.opt[4] == 17 && S.bar == 5 && S.back == 7);
 }
 
 static void test_states(void) {

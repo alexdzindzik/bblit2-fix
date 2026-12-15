@@ -32,6 +32,7 @@ static const OV_ITEM k_items[OV_ITEM_COUNT] = {
     { OV_TAB_VISUAL, OV_TOON_BOUNCE,    "Luz Rebatida",         "toon",   "bounce_light",     OV_SLIDER,    0,   100,    5,    40, "%" },
     { OV_TAB_VISUAL, OV_FX_ON,          "Pos-Processamento",    "postfx", "enabled",          OV_TOGGLE,    0,     1,    1,     1, "" },
     { OV_TAB_VISUAL, OV_FX_BLOOM,       "Bloom",                "postfx", "bloom",            OV_SLIDER,    0,   100,    5,    25, "%" },
+    { OV_TAB_VISUAL, OV_FX_BLOOM_THR,   "Limiar do Bloom",      "postfx", "bloom_threshold",  OV_SLIDER,   30,   100,    5,    70, "%" },
     { OV_TAB_VISUAL, OV_FX_SHARPEN,     "Nitidez (CAS)",        "postfx", "sharpen",          OV_SLIDER,    0,   100,    5,    40, "%" },
     { OV_TAB_VISUAL, OV_FX_SATURATION,  "Saturacao",            "postfx", "saturation",       OV_SLIDER,   50,   200,    5,   110, "%" },
     { OV_TAB_VISUAL, OV_FX_CONTRAST,    "Contraste",            "postfx", "contrast",         OV_SLIDER,   50,   150,    5,   105, "%" },
@@ -57,6 +58,8 @@ static const OV_ITEM k_items[OV_ITEM_COUNT] = {
     { OV_TAB_SYS, OV_SYS_FPS,           "FPS Alvo",             "video", "fps",                  OV_CHOICE,   0, 360,  1,   0, " FPS" },
     { OV_TAB_SYS, OV_SYS_HUD_SHADOW,    "Sombra do HUD",        "hud",   "shadow",               OV_SLIDER,   0, 100,  5,  45, "%" },
     { OV_TAB_SYS, OV_SYS_DOUBLE_SIDED,  "Modelos Dupla Face",   "video", "double_sided_models",  OV_TOGGLE,   0,   1,  1,   1, "" },
+    { OV_TAB_SYS, OV_SYS_BORDERLESS,    "Tela Sem Bordas",      "video", "borderless",           OV_TOGGLE,   0,   1,  1,   1, "" },
+    { OV_TAB_SYS, OV_SYS_MONITOR,       "Monitor",              "video", "monitor",              OV_CHOICE,   0,   8,  1,   0, "" },
     { OV_TAB_SYS, OV_SYS_PHOTO_HUD,     "Modo Foto (Sem HUD)",  NULL,    NULL,                   OV_TOGGLE,   0,   1,  1,   0, "" },
     { OV_TAB_SYS, OV_SYS_PHOTO_FREEZE,  "Congelar Cena (Foto)", NULL,    NULL,                   OV_TOGGLE,   0,   1,  1,   0, "" },
 };
@@ -130,6 +133,29 @@ void ov_format_light_preset(int val, const char *era_name, char *buf, int cap) {
         return;
     }
     snprintf(buf, (size_t)cap, "%s", k_light_preset_names[val]);
+}
+
+void ov_format_monitor_value(int val, int mon_count, char *buf, int cap) {
+    if (!buf || cap <= 0) return;
+    if (val <= 0) {
+        snprintf(buf, (size_t)cap, "Auto (Principal)");
+        return;
+    }
+    if (mon_count > 0 && val > mon_count) val = mon_count;
+    snprintf(buf, (size_t)cap, "Monitor %d", val);
+}
+
+void ov_era_badge_color(int era, float rgb[3]) {
+    if (!rgb) return;
+    switch (era) {
+    case 0: rgb[0] = 0.58f; rgb[1] = 0.88f; rgb[2] = 0.44f; break; /* Granwich */
+    case 1: rgb[0] = 0.98f; rgb[1] = 0.80f; rgb[2] = 0.30f; break; /* Asteca */
+    case 2: rgb[0] = 0.96f; rgb[1] = 0.58f; rgb[2] = 0.24f; break; /* Templo */
+    case 3: rgb[0] = 0.50f; rgb[1] = 0.86f; rgb[2] = 0.98f; break; /* Viking */
+    case 4: rgb[0] = 0.98f; rgb[1] = 0.72f; rgb[2] = 0.34f; break; /* Arabe */
+    case 5: rgb[0] = 0.72f; rgb[1] = 0.56f; rgb[2] = 0.98f; break; /* Transilv. */
+    default: rgb[0] = 0.80f; rgb[1] = 0.88f; rgb[2] = 0.98f; break;
+    }
 }
 
 static void clamp_scroll(OV_STATE *st, int count) {
@@ -234,6 +260,8 @@ void ov_format_value(const OV_ITEM *it, int val, char *buf, int cap) {
         ov_format_fps_value(val, 0, buf, cap);
     } else if (it->kind == OV_CHOICE && it->id == OV_LIGHT_PRESET) {
         ov_format_light_preset(val, NULL, buf, cap);
+    } else if (it->kind == OV_CHOICE && it->id == OV_SYS_MONITOR) {
+        ov_format_monitor_value(val, 0, buf, cap);
     } else {
         snprintf(buf, (size_t)cap, "%d%s", val, it->unit ? it->unit : "");
     }
@@ -258,7 +286,7 @@ int ov_blocks_game_input(const OV_STATE *st, unsigned now_ms) {
     return 0;
 }
 
-static int apply_delta(OV_VALUES *v, const OV_ITEM *it, int dir, int fast) {
+static int apply_delta(const OV_STATE *st, OV_VALUES *v, const OV_ITEM *it, int dir, int fast) {
     int prev = v->val[it->id];
     if (it->kind == OV_TOGGLE) {
         v->val[it->id] = prev ? 0 : 1;
@@ -268,11 +296,14 @@ static int apply_delta(OV_VALUES *v, const OV_ITEM *it, int dir, int fast) {
         v->val[it->id] = ov_fps_preset_step(prev, dir);
         return v->val[it->id] != prev;
     }
-    if (it->kind == OV_CHOICE && it->id == OV_LIGHT_PRESET) {
-        int n = it->max_v - it->min_v + 1;
+    if (it->kind == OV_CHOICE && (it->id == OV_LIGHT_PRESET || it->id == OV_SYS_MONITOR)) {
+        int hi = it->max_v;
+        if (it->id == OV_SYS_MONITOR && st && st->monitor_count > 0 && st->monitor_count <= it->max_v)
+            hi = st->monitor_count;
+        int n = hi - it->min_v + 1;
         int np = prev + (dir >= 0 ? 1 : -1);
         if (np < it->min_v) np += n;
-        if (np > it->max_v) np -= n;
+        if (np > hi) np -= n;
         v->val[it->id] = np;
         return v->val[it->id] != prev;
     }
@@ -412,10 +443,10 @@ void ov_step(OV_STATE *st, OV_VALUES *v, const OV_INPUT *in, unsigned now_ms, OV
 
     int changed = 0;
     if (adj_fire) {
-        changed |= apply_delta(v, cur, adj, in->fast);
+        changed |= apply_delta(st, v, cur, adj, in->fast);
     }
     if (e_accept && (cur->kind == OV_TOGGLE || cur->kind == OV_CHOICE)) {
-        changed |= apply_delta(v, cur, 1, 0);
+        changed |= apply_delta(st, v, cur, 1, 0);
     }
     if (e_reset) {
         ov_defaults_tab(st->tab, v);

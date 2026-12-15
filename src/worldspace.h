@@ -35,6 +35,11 @@ int ws_project_view(const float v[3], float K, float sx_eff, float sy_eff, float
 int ws_reproject_screen(const WS_CAM *cam_from, float K_from, const WS_CAM *cam_to, float K_to,
                         const float p_from[3], float out_to[3]);
 
+// Reprojeta um vértice 3D recém-entrado pela borda da tela entre cam_from (B) e cam_to (A),
+// validando profundidade mínima (z_gl < -max(z_min, 2)), salto máximo em Z e finitude.
+int ws_reproject_edge(const WS_CAM *cam_from, float K_from, const WS_CAM *cam_to, float K_to,
+                      const float p_from[3], float z_min, float max_dz, float out_to[3]);
+
 // Converte direção do mundo para o espaço de vista (toon_view).
 void ws_world_to_view_dir(const WS_CAM *cam, const float wdir[3], float vdir[3]);
 

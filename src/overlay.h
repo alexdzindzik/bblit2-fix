@@ -46,6 +46,7 @@ typedef enum {
     OV_TOON_BOUNCE,
     OV_FX_ON,
     OV_FX_BLOOM,
+    OV_FX_BLOOM_THR,
     OV_FX_SHARPEN,
     OV_FX_SATURATION,
     OV_FX_CONTRAST,
@@ -71,6 +72,8 @@ typedef enum {
     OV_SYS_FPS,
     OV_SYS_HUD_SHADOW,
     OV_SYS_DOUBLE_SIDED,
+    OV_SYS_BORDERLESS,
+    OV_SYS_MONITOR,
     OV_SYS_PHOTO_HUD,
     OV_SYS_PHOTO_FREEZE,
 
@@ -121,6 +124,7 @@ typedef struct {
     int nav_dir, adj_dir;
     unsigned nav_next_ms, adj_next_ms;
     unsigned close_block_until;
+    int monitor_count;
     char toast[96];
     unsigned toast_until;
     int toast_ok;
@@ -156,6 +160,8 @@ int ov_fps_preset_nearest(int fps);
 int ov_fps_preset_step(int fps, int dir);
 void ov_format_fps_value(int val, int monitor_hz, char *buf, int cap);
 void ov_format_light_preset(int val, const char *era_name, char *buf, int cap);
+void ov_format_monitor_value(int val, int mon_count, char *buf, int cap);
+void ov_era_badge_color(int era, float rgb[3]);
 
 void ov_fps_init(OV_FPS_METER *m);
 void ov_fps_sample(OV_FPS_METER *m, float dt_ms, unsigned now_ms);

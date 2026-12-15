@@ -101,11 +101,21 @@ void light_shade_cartoon_tinted(const float c[3], const float n[3], const float 
     static const float neu_sun[3] = { 1.05f, 1.03f, 0.97f };
     static const float def_sh_base[3] = { 0.66f, 0.74f, 0.90f };
     static const float sh_sky_add[3] = { 0.05f, 0.06f, 0.08f };
-    float sh[3], lit[3];
+    float sh[3], lit[3], st_eff[3];
     for (int k = 0; k < 3; k++) {
-        float st = (sun_tint && sun_tint[k] > 0.0f) ? sun_tint[k] : neu_sun[k];
-        lit[k] = def_lit[k] * (st / neu_sun[k]);
+        st_eff[k] = (sun_tint && sun_tint[k] > 0.0f) ? sun_tint[k] : neu_sun[k];
+    }
+    if (sun_tint) {
+        float st_luma = 0.299f * st_eff[0] + 0.587f * st_eff[1] + 0.114f * st_eff[2];
+        if (st_luma > 0.01f && st_luma < 0.88f) {
+            float boost = 0.88f / st_luma;
+            for (int k = 0; k < 3; k++) st_eff[k] *= boost;
+        }
+    }
+    for (int k = 0; k < 3; k++) {
+        lit[k] = def_lit[k] * (st_eff[k] / neu_sun[k]);
         float sb = (sh_tint && sh_tint[k] > 0.0f) ? (sh_tint[k] + 0.06f) : def_sh_base[k];
+        if (sh_tint && sb < 0.44f) sb = 0.44f;
         sh[k] = sb + sh_sky_add[k] * sky;
     }
 
@@ -148,14 +158,14 @@ static const LIGHT_PROFILE k_era_profiles[LIGHT_ERA_COUNT] = {
     { 225, 62, 35, 52, 92, 55, 45, 25, 22, 2200, 12000,
       { 1.04f, 0.99f, 0.91f }, { 0.62f, 0.60f, 0.72f }, { 0.42f, 0.36f, 0.30f } },
     /* LIGHT_ERA_VIKING (Viking) */
-    { 245, 34, 65, 68, 75, 75, 35, 35, 48, 1800, 13000,
+    { 245, 44, 65, 76, 75, 70, 35, 35, 48, 1800, 13000,
       { 1.01f, 1.03f, 1.06f }, { 0.56f, 0.67f, 0.90f }, { 0.62f, 0.70f, 0.80f } },
     /* LIGHT_ERA_ARABIAN (Arabe) */
-    { 200, 64, 82, 76, 70, 65, 65, 35, 38, 2400, 15000,
+    { 200, 64, 82, 76, 70, 0, 65, 35, 38, 2400, 15000,
       { 1.10f, 1.03f, 0.89f }, { 0.60f, 0.62f, 0.80f }, { 0.78f, 0.68f, 0.52f } },
     /* LIGHT_ERA_TRANSYLVANIA (Transilvania) */
-    { 260, 40, 48, 78, 95, 50, 35, 25, 55, 1400, 11000,
-      { 0.86f, 0.93f, 1.10f }, { 0.46f, 0.52f, 0.76f }, { 0.28f, 0.32f, 0.46f } },
+    { 260, 42, 90, 92, 100, 25, 45, 30, 68, 1100, 9000,
+      { 0.48f, 0.54f, 0.78f }, { 0.20f, 0.22f, 0.42f }, { 0.15f, 0.14f, 0.27f } },
 };
 
 static const char *const k_era_names[LIGHT_ERA_COUNT] = {
@@ -256,6 +266,24 @@ void light_profile_for_preset(int preset, int era, const LIGHT_PROFILE *manual, 
 
 static float lt_clampf(float x, float lo, float hi) {
     return x < lo ? lo : x > hi ? hi : x;
+}
+
+int light_gothic_fog_for_state(int preset, int era, int fog_pct, LIGHT_GOTHIC_FOG *out) {
+    if (!out) return 0;
+    memset(out, 0, sizeof *out);
+    if (fog_pct <= 0) return 0;
+    int active = (preset == LIGHT_PRESET_TRANSYLVANIA) ||
+                 (preset == LIGHT_PRESET_AUTO && era == LIGHT_ERA_TRANSYLVANIA);
+    if (!active) return 0;
+    out->enabled = 1;
+    out->fog_start = LIGHT_GOTHIC_FOG_START;
+    out->fog_end = LIGHT_GOTHIC_FOG_END;
+    out->fog_density = lt_clampf(LIGHT_GOTHIC_FOG_DENSITY * ((float)fog_pct / 68.0f), 0.0f, 0.90f);
+    out->height_falloff = LIGHT_GOTHIC_FOG_HEIGHT;
+    out->color[0] = LIGHT_GOTHIC_FOG_R;
+    out->color[1] = LIGHT_GOTHIC_FOG_G;
+    out->color[2] = LIGHT_GOTHIC_FOG_B;
+    return 1;
 }
 
 typedef struct {
@@ -394,4 +422,27 @@ int light_collect_emissives(const GR_CMD *cmd, int n, const TOON_SRC *src,
         out[k] = cand[pick];
     }
     return got;
+}
+
+static const unsigned long long k_tr_emis_hashes[LIGHT_TR_EMIS_COUNT] = {
+    0xfb8e635e23942753ULL, // janela gotica em arco com olhos (TRCA01)
+    0x560b8d744d49e96eULL, // janela gotica em arco com grades (TRQ01)
+    0xa5c9c5202ac1d140ULL, // porta gotica de madeira com arco e argola (TRCA01)
+    0x29edcc72f91bc5fbULL, // janela gotica alta - metade inferior (TRCA01)
+    0x66ebc12b460cad4aULL, // janela gotica alta - arco superior (TRCA01)
+    0x8e36fdaa571a088fULL, // porta gotica de madeira - metade (TRCA01)
+    0x0e55dad29e88cde2ULL, // janela gotica em reboco - metade direita (TRCA01)
+};
+
+int light_tr_emis_slot(unsigned long long hash) {
+    if (!hash) return -1;
+    for (int i = 0; i < LIGHT_TR_EMIS_COUNT; i++) {
+        if (k_tr_emis_hashes[i] == hash) return i;
+    }
+    return -1;
+}
+
+unsigned long long light_tr_emis_hash(int slot) {
+    if (slot < 0 || slot >= LIGHT_TR_EMIS_COUNT) return 0ULL;
+    return k_tr_emis_hashes[slot];
 }

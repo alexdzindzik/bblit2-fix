@@ -18,6 +18,8 @@
 #define GLN_LIGHT_N      2u
 #define GLN_OVERLAY_BASE 0x7B1B0148u   // 0.21: atlas da fonte do menu overlay in-game
 #define GLN_OVERLAY_N    1u
+#define GLN_TR_EMIS_BASE 0x7B1B0150u   // 0.24: mapas emissivos das janelas/portas da Transilvania
+#define GLN_TR_EMIS_N    16u
 #define GLN_SHADOW_BASE 0x7B1B0200u   // sombras do HUD (sh_make), uma por textura do HUD
 #define GLN_SHADOW_N    0x1000u
 #endif

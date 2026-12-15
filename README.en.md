@@ -71,13 +71,17 @@ In **v0.23**, **era-aware lighting profiles** (`Auto (Temple)`, `Arabian`, `Viki
 
 ![Aztec Temple — Era Lighting v0.23](docs/templo_asteca.jpg)
 
-In **v0.21+**, the **Live In-Game Overlay Menu** (**Select + Start** on a controller or **Insert / F1** on the keyboard) lets you tweak 48 lighting, visual, controller, and system options live and save straight to `bblit2fix.ini` (2560×1440):
+In **v0.24**, **era-specific visual calibration** refines each world while staying true to the original cartoon art style: **Transylvania** gains nocturnal gothic mood lighting with pre-HUD atmospheric fog and warm emissive windows/doors, the **Viking** frozen lake adds 3D foot contact shadows, **Arabian** wind funnels render as seamless translucent ribbons with clean shadows, **Granny** recovers her crisp cel-shaded dress, and her HUD item displays a custom **HD octagonal hand mirror**:
 
-![Live Overlay Menu v0.21](docs/overlay_menu.jpg)
+![v0.24 Eras and HUD Showcase](docs/eras_v024.jpg)
 
-The overlay tabs (`ILUMINACAO`, `VISUAL`, `CONTROLE`, and `SISTEMA` — expanded in **v0.22–0.23** with era lighting presets, PS1 blob shadow toggle, corner FPS + 1% low counter, live FPS target switching, HUD shadow, double-sided models, and Photo Mode):
+In **v0.21–0.24**, the **Live In-Game Overlay Menu** (**Select + Start** on a controller or **Insert / F1** on the keyboard) lets you tweak **51 lighting, visual, controller, and system options** in real time — including the **color-coded active Era badge** in the header, `Bloom Threshold`, live `Borderless` and `Monitor` switching (with dynamic FBO resize), and floating corner shortcut toasts (`F12`, `Ctrl+F12`, `F7`, `F6`) — and save straight to `bblit2fix.ini` (2560×1440):
 
-![Overlay Menu Tabs v0.21](docs/overlay_abas.jpg)
+![Live Overlay Menu v0.24](docs/overlay_menu.jpg)
+
+The 4 overlay tabs (`ILUMINACAO`, `VISUAL`, `CONTROLE`, and `SISTEMA` — expanded in **v0.22–0.24** with era lighting presets, active Era badge, PS1 blob shadow toggle, `Bloom Threshold`, corner FPS + 1% low counter, live FPS target switching, `Borderless` + `Monitor` selector, HUD shadow, double-sided models, Photo Mode, and corner confirmation toasts):
+
+![Overlay Menu Tabs v0.24](docs/overlay_abas.jpg)
 
 ## What it changes
 
@@ -95,8 +99,8 @@ The overlay tabs (`ILUMINACAO`, `VISUAL`, `CONTROLE`, and `SISTEMA` — expanded
 - **2D menus in true 16:9**: the main menu, configuration screens, loading screen and intros fill the screen; the mod measures the game's ring background and continues it to the edges.
 - **Soft shadow behind the level HUD** (`[hud] shadow`).
 - **Cartoon look** (`[toon]`): outline around characters and objects, volume lighting, rim light and bounce light.
-- **Modern cartoon lighting** (new in 0.20, expanded in 0.23, `[lighting]`): 2048×2048 world-space shadow mapping cast by characters, enemies, items and objects, optional hiding of the original dark PS1 blob shadow disc (`hide_blob_shadow=1`), automatic **era lighting profiles** (`preset=0`: Granwich, Aztec, Temple, Arabian, Viking, Transylvania) with warm *Wind Waker HD*-style sun shading and smooth Gouraud terrain preserved, up to 8 automatic dynamic point lights from torches/flames/portals, water sky reflections & sparkles, restrained gold sheen on real gold only, highlight-safe Bloom, and sky-adaptive atmospheric fog. **F7** toggles it live in-game.
-- **Live in-game overlay menu** (new in 0.21, expanded in 0.22–0.23): press **Select (Back) + Start** on an Xbox/XInput controller or **Insert** / **F1** on the keyboard to open a translucent 4-tab panel (`ILUMINACAO`, `VISUAL`, `CONTROLE`, `SISTEMA`) with 48 real-time sliders & toggles — including era lighting presets, PS1 blob shadow toggle, corner FPS + 1% low counter (`[hud] show_fps`), live FPS target switching (`Monitor/30/60/90/120/144/165/240`), HUD shadow, double-sided models, and **Photo Mode** (**F6** hides the HUD / freeze scene in the overlay) — and save directly to `bblit2fix.ini` with **X** (or **F5**).
+- **Modern cartoon lighting** (new in 0.20, expanded in 0.23–0.24, `[lighting]`): 2048×2048 world-space shadow mapping cast by characters, enemies, items and objects plus 3D contact shadows on the Viking frozen lake, optional hiding of the original dark PS1 blob shadow disc (`hide_blob_shadow=1`), automatic **era lighting profiles** (`preset=0`: Granwich, Aztec, Temple, Arabian with seamless wind funnels, Viking, and nocturnal gothic Transylvania with pre-HUD fog and warm glowing windows/doors) preserving smooth Gouraud terrain, up to 8 automatic dynamic point lights from torches/flames/portals/windows, water sky reflections & sparkles, restrained gold sheen on real gold only, highlight-safe Bloom, and sky-adaptive atmospheric fog. **F7** toggles it live in-game.
+- **Live in-game overlay menu** (new in 0.21, expanded in 0.22–0.24): press **Select (Back) + Start** on an Xbox/XInput controller or **Insert** / **F1** on the keyboard to open a translucent 4-tab panel (`ILUMINACAO`, `VISUAL`, `CONTROLE`, `SISTEMA`) with **51 real-time sliders & toggles** — including the **active Era header badge**, era lighting presets, PS1 blob shadow toggle, `Bloom Threshold`, corner FPS + 1% low counter (`[hud] show_fps`), live FPS target switching (`Monitor/30/60/90/120/144/165/240`), live `Borderless` and `Monitor` switching with dynamic FBO resize, HUD shadow, double-sided models, **Photo Mode** (**F6** hides the HUD / freeze scene in the overlay), and discreet corner toasts for shortcuts (`F12`, `Ctrl+F12`, `F7`, `F6`) — and save directly to `bblit2fix.ini` with **X** (or **F5**).
 - **Optional post-processing**: bloom, adaptive sharpening (CAS), saturation, contrast, vignette and gamma brightness.
 - The Video menu brightness no longer creeps up by itself every time the screen opens (`stable_brightness`).
 - **Automatic quality**: if the PC cannot hold 30 fps in a level, the mod lowers the anti-aliasing.
@@ -155,6 +159,8 @@ If you have more than one game disc in drives at the same time, the game uses th
 | `auto_quality` | `[video]` | 1 | Lowers anti-aliasing if the PC cannot hold 30 fps |
 | `force_opengl` | `[video]` | 1 | Goes back to standard OpenGL if the game fell back to another driver (3dfx, SGI software) |
 | `background` | `[video]` | 1 | Keeps running without focus (0 = original behavior) |
+| `borderless` | `[video]` | 1 | 1 = borderless fullscreen, 0 = windowed mode (also toggleable live in the Overlay) |
+| `monitor` | `[video]` | 0 | 0 = automatic primary display, 1–8 = specific display index |
 | `native_res` | `[video]` | 1 | Saves the right resolution for your monitor in `config.pc` |
 | `vsync` | `[video]` | 1 | Vertical sync |
 | `fps` | `[video]` | 0 | Frames per second: 0 = monitor rate (60 to 240), 31 to 360 = that value, 30 = original (no in-between frames) |
@@ -214,7 +220,7 @@ With `debug=1` in `[fix]`, a few keys help compare: **Shift+F7** cycles lighting
 
 ## Optional packs (Brazilian version)
 
-The repository also has tools that build optional packs from your own game files: HD menus and illustrated 16:9 menus (`tools/hd_menu`), a HUD with medallions and a new menu font, and remastered level textures (`tools/hd_cena`). They were made and tested with the Brazilian release, and their documentation is in Portuguese. The illustrated 16:9 menus recognize the Brazilian menu pictures, so they do not show up with the international release. Without the packs, the game keeps the mod's built-in improvements listed above.
+The repository also has tools that build optional packs from your own game files: HD menus and illustrated 16:9 menus (`tools/hd_menu`), a HUD with medallions and a new menu font, and remastered level textures (`tools/hd_cena`). They were originally authored with Portuguese artwork/fonts. Since **v0.24**, the 16:9 menu matchers recognize all 7 languages of the international release (`menu16x9`, `carregar16x9`, `som16x9`, `video16x9`, `controles16x9`, plus `config16x9` when 4 buttons are active or when a custom 5-button pack includes `Language`). Without the packs, the game keeps the mod's built-in improvements listed above.
 
 ### Ready-made HD menus (optional)
 
@@ -224,14 +230,14 @@ If you would rather not build the menus with the scripts, there is a ready-made 
 - the main menu, Configuration, Sound, Video, Controls and Load Game screens in 16:9, with illustrated art;
 - the new lettering in the pause menu, inventory and hints (Lilita One font, OFL license), with the title ribbon and the carrot on the selected item.
 
-To install it, extract the `hd` folder into the game's `bin` folder, next to `dinput.dll`. It needs the mod 0.16 or newer and the Brazilian release of the game: with the international disc, the illustrated screens do not show. To go back to the previous menus, delete or rename the `hd` folder. The medallion HUD and the level textures are not in the pack.
+To install it, extract the `hd` folder into the game's `bin` folder, next to `dinput.dll`. It needs the mod 0.16 or newer: since **v0.24** it matches the 7 languages of the international release (`menu16x9`, `carregar16x9`, `som16x9`, `video16x9`, `controles16x9`, and `config16x9` when 4 buttons are active), though the ready-made v1 pack itself has Portuguese artwork painted on its BMPs and falls back to the 16:9 ring background on Settings when the 5th `Language` button is visible. To go back to the previous menus, delete or rename the `hd` folder. The medallion HUD and the level textures are not in the pack.
 
 The pictures in the pack were made from the game's own art, for use with the original game. That is why the pack is kept out of this repository.
 
 ## Known limitations
 
 - With `fps` above 30, the image is one tick (~33 ms) behind the game. The logic stays at 30 Hz: animations the game only advances every 2 ticks keep that pace.
-- When the camera turns fast, an object entering from the edge of the screen can jump for one tick.
+- When the camera turns fast, 3D objects entering from the screen edge are atomically reprojected in world space from the current tick to the previous tick's camera (since v0.24), eliminating the 1-tick jump on stationary or slow objects while preserving original engine triggers.
 - In split screen (2 players), the in-between frames are not interpolated.
 - The game's Video menu color adjustment (hue, saturation, brightness) applies to the 3D scene; the HUD and menus keep the original colors.
 - DLSS and ray tracing do not apply: the game uses OpenGL 1.x and projects the geometry on the CPU, like the PlayStation; the graphics card only gets 2D triangles.

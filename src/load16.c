@@ -1,5 +1,6 @@
 // Tela "Carregar Jogo" em 16:9: contas puras (ver load16.h)
 #include "load16.h"
+#include "menu_i18n.h"
 #include <ctype.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -78,7 +79,7 @@ int l16_match(const L16_LAYOUT *L, const L16_GITEM *g, int n, int *map, int *lis
     int lst = -1, mp[L16_BUTTONS] = { -1, -1, -1 }, ar[3], na = 0;
     for (int i = 0; i < n; i++) {
         int b = -1;
-        for (int k = 0; k < L16_BUTTONS && b < 0; k++) if (g[i].name && !strcmp(g[i].name, L->b[k].name)) b = k;
+        for (int k = 0; k < L16_BUTTONS && b < 0; k++) if (menu_i18n_eq(g[i].name, L->b[k].name)) b = k;
         if (b >= 0 && mp[b] < 0) {
             int want = b == 1 ? 0 : 4;                     // Suprimir é texto clicável; os outros, imagem
             if (g[i].type != want || (b != 1 && !g[i].visible)) return 0;

@@ -54,11 +54,22 @@ static void test_collect_lists(void) {   // por quadro: glClear(cor+prof.), list
 }
 static void test_collect_translucent(void) {
     LN = 0; put(GR_ENABLE, 0x0BE2, 0, 0, 0, 0, 0, 0); put(GR_COLOR, 0, 0, 1, 1, 1, 1, 0); tri(TOON_CLS_MESH2, -1000);
-    CHECK(toon_collect(L, LN, NULL, T, 8) == 1 && T[0].cut == 1);      // mistura sem teste de alfa: o alfa da textura decide
+    CHECK(toon_collect(L, LN, NULL, T, 8) == 1 && T[0].cut == 1 && T[0].semi == 0);      // mistura sem teste de alfa: o alfa da textura decide
     LN = 0; put(GR_ENABLE, 0x0BE2, 0, 0, 0, 0, 0, 0); put(GR_BLENDFUNC, 0x0302, 1, 0, 0, 0, 0, 0); tri(TOON_CLS_MESH2, -1000);
     CHECK(toon_collect(L, LN, NULL, T, 8) == 0);                       // aditivo (destino GL_ONE): brilho, fora
     LN = 0; put(GR_BLENDFUNC, 0x0302, 1, 0, 0, 0, 0, 0); tri(TOON_CLS_MESH2, -1000);
     CHECK(toon_collect(L, LN, NULL, T, 8) == 1 && T[0].cut == 0);      // função aditiva sem mistura ligada: opaco
+    // cenário translúcido (lago congelado Viking): coletado com semi==1 para o passe de piso da iluminação
+    LN = 0; put(GR_ENABLE, 0x0BE2, 0, 0, 0, 0, 0, 0); put(GR_BLENDFUNC, 0x0302, 0x0303, 0, 0, 0, 0, 0);
+    put(GR_COLOR, 0, 0, 1, 1, 1, 0.5, 0); tri(TOON_CLS_BLOCK, -1000);
+    CHECK(toon_collect(L, LN, NULL, T, 8) == 1 && T[0].semi == 1 && T[0].obj == 0);
+    // aditivo ou alfa muito baixo em cenário: continua fora; objeto translúcido continua fora
+    LN = 0; put(GR_ENABLE, 0x0BE2, 0, 0, 0, 0, 0, 0); put(GR_BLENDFUNC, 0x0302, 1, 0, 0, 0, 0, 0);
+    put(GR_COLOR, 0, 0, 1, 1, 1, 0.5, 0); tri(TOON_CLS_BLOCK, -1000);
+    CHECK(toon_collect(L, LN, NULL, T, 8) == 0);
+    LN = 0; put(GR_ENABLE, 0x0BE2, 0, 0, 0, 0, 0, 0); put(GR_BLENDFUNC, 0x0302, 0x0303, 0, 0, 0, 0, 0);
+    put(GR_COLOR, 0, 0, 1, 1, 1, 0.08, 0); tri(TOON_CLS_BLOCK, -1000);
+    CHECK(toon_collect(L, LN, NULL, T, 8) == 0);
 }
 static void src_pos(void *u, int vi, float p[3]) { (void)u; (void)vi; p[0] = 1; p[1] = 2; p[2] = -3; }
 static void test_collect_state(void) {
@@ -150,6 +161,11 @@ static void test_gl_names(void) {   // nomes fixos do mod: faixas sem sobreposi�
           !overlap(GLN_OVERLAY_BASE, GLN_OVERLAY_N, GLN_MEDAL_BASE, GLN_MEDAL_N) && !overlap(GLN_OVERLAY_BASE, GLN_OVERLAY_N, GLN_MENU_BASE, GLN_MENU_N) &&
           !overlap(GLN_OVERLAY_BASE, GLN_OVERLAY_N, GLN_VA_BASE, GLN_VA_N) && !overlap(GLN_OVERLAY_BASE, GLN_OVERLAY_N, GLN_POWER_BASE, GLN_POWER_N) &&
           !overlap(GLN_OVERLAY_BASE, GLN_OVERLAY_N, GLN_LIGHT_BASE, GLN_LIGHT_N) && !overlap(GLN_OVERLAY_BASE, GLN_OVERLAY_N, GLN_SHADOW_BASE, GLN_SHADOW_N));
+    CHECK(!overlap(GLN_TR_EMIS_BASE, GLN_TR_EMIS_N, GLN_FX_BASE, GLN_FX_N) && !overlap(GLN_TR_EMIS_BASE, GLN_TR_EMIS_N, GLN_TOON_BASE, GLN_TOON_N) &&
+          !overlap(GLN_TR_EMIS_BASE, GLN_TR_EMIS_N, GLN_MEDAL_BASE, GLN_MEDAL_N) && !overlap(GLN_TR_EMIS_BASE, GLN_TR_EMIS_N, GLN_MENU_BASE, GLN_MENU_N) &&
+          !overlap(GLN_TR_EMIS_BASE, GLN_TR_EMIS_N, GLN_VA_BASE, GLN_VA_N) && !overlap(GLN_TR_EMIS_BASE, GLN_TR_EMIS_N, GLN_POWER_BASE, GLN_POWER_N) &&
+          !overlap(GLN_TR_EMIS_BASE, GLN_TR_EMIS_N, GLN_LIGHT_BASE, GLN_LIGHT_N) && !overlap(GLN_TR_EMIS_BASE, GLN_TR_EMIS_N, GLN_OVERLAY_BASE, GLN_OVERLAY_N) &&
+          !overlap(GLN_TR_EMIS_BASE, GLN_TR_EMIS_N, GLN_SHADOW_BASE, GLN_SHADOW_N));
 }
 
 // ---------------------------------------------------------------- volume (etapa A4)

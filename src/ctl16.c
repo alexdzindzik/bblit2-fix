@@ -1,6 +1,7 @@
 // Tela "Controles" em 16:9: contas puras (ver ctl16.h)
 #include "ctl16.h"
 #include "load16.h"
+#include "menu_i18n.h"
 #include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
@@ -82,7 +83,7 @@ int c16_parse(const char *text, C16_LAYOUT *L) {
 
 static int find(const C16_GITEM *g, int n, int type, const char *name, const char *used) {
     for (int i = 0; i < n; i++)
-        if (!used[i] && g[i].type == type && g[i].name && !strcmp(g[i].name, name)) return i;
+        if (!used[i] && g[i].type == type && menu_i18n_eq(g[i].name, name)) return i;
     return -1;
 }
 
