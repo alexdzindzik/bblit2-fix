@@ -20,12 +20,14 @@ typedef enum {
 typedef enum {
     /* Aba 0: ILUMINACAO */
     OV_LIGHT_ON = 0,
+    OV_LIGHT_PRESET,
     OV_LIGHT_AZIM,
     OV_LIGHT_ELEV,
     OV_LIGHT_SUN_STR,
     OV_LIGHT_SHADOWS,
     OV_LIGHT_SM_RADIUS,
     OV_LIGHT_SCENERY_SH,
+    OV_LIGHT_HIDE_BLOB,
     OV_LIGHT_EMIS,
     OV_LIGHT_WATER,
     OV_LIGHT_GOLD,
@@ -153,6 +155,7 @@ int ov_fps_preset_at(int idx);
 int ov_fps_preset_nearest(int fps);
 int ov_fps_preset_step(int fps, int dir);
 void ov_format_fps_value(int val, int monitor_hz, char *buf, int cap);
+void ov_format_light_preset(int val, const char *era_name, char *buf, int cap);
 
 void ov_fps_init(OV_FPS_METER *m);
 void ov_fps_sample(OV_FPS_METER *m, float dt_ms, unsigned now_ms);

@@ -1,4 +1,4 @@
-// Scanner AoB (Array of Bytes) hibrido v2: ancora codigo + extrai globais em janelas locais por funcao.
+// Scanner AoB (Array of Bytes) hibrido v3: ancora codigo + extrai globais em janelas locais por funcao.
 #include <string.h>
 #include "aob.h"
 
@@ -159,15 +159,17 @@ int aob_resolve_anchors(const unsigned char *text, size_t text_len, unsigned tex
         out->g_scr_bf8c = win_scan_u32(text, text_len, text_va, v, 0x268, "50 89 0d ?? ?? ?? ?? 89 2d ?? ?? ?? ?? c7 05", 9, &out->globals_ok);
         out->g_scr_9f64 = win_scan_u32(text, text_len, text_va, v, 0x268, "89 15 ?? ?? ?? ?? 89 35 ?? ?? ?? ?? e8 ?? ?? ?? ?? 83 c4 10 5f 5e", 2, &out->globals_ok);
         out->set_clip   = win_scan_rel32(text, text_len, text_va, v, 0x268, "89 15 ?? ?? ?? ?? 89 35 ?? ?? ?? ?? e8 ?? ?? ?? ?? 83 c4 10 5f 5e", 12);
+        out->g_walk_clip = win_scan_u32(text, text_len, text_va, out->set_clip, 0x80, "2b c2 d1 f8 d9 1d ?? ?? ?? ?? 48 89 44 24 10", 6, &out->globals_ok);
     }
 
-    // 2. SetGeomScreen + K
+    // 2. SetGeomScreen + K + g_z_sent
     if (aob_scan_unique(text, text_len, text_va,
             "db 44 24 04 8b 4c 24 04 8b c1 89 0d ?? ?? ?? ?? d9 15 ?? ?? ?? ?? d9 05",
             0, &v) == 1) {
         out->set_geom_screen = v;
         out->g_geom_k = aob_read_u32(text, text_len, text_va, v + 18u);
         if (out->g_geom_k) out->globals_ok++;
+        out->g_z_sent = win_scan_u32(text, text_len, text_va, v, 0x50, "dd d8 db 44 24 04 d9 1d ?? ?? ?? ?? 75 07", 8, &out->globals_ok);
         out->matched++;
     }
 
@@ -307,6 +309,169 @@ int aob_resolve_anchors(const unsigned char *text, size_t text_len, unsigned tex
         out->rumble_ncalls = found < AOB_MAX_RUMBLE_CALLS ? found : AOB_MAX_RUMBLE_CALLS;
     }
 
+    // 17. PacerCall + PacerFn + globais de pacer (tick, QPC, skip)
+    if (aob_scan_unique(text, text_len, text_va,
+            "e8 ?? ?? ?? ?? 85 c0 75 01 c3 ff 05 ?? ?? ?? ?? e8 ?? ?? ?? ?? b8 01 00 00 00 c3",
+            16, &v) == 1) {
+        out->pacer_call = v;
+        out->matched++;
+        out->g_tick_cnt = aob_read_u32(text, text_len, text_va, v - 4u);
+        if (out->g_tick_cnt) out->globals_ok++;
+        out->pacer_fn = aob_read_rel32_target(text, text_len, text_va, v);
+        if (out->pacer_fn) {
+            out->g_qpc_tick   = win_scan_u32(text, text_len, text_va, out->pacer_fn, 0x40, "ff d7 8b 0d ?? ?? ?? ?? a1 ?? ?? ?? ??", 4, &out->globals_ok);
+            out->g_qpc_last   = win_scan_u32(text, text_len, text_va, out->pacer_fn, 0x40, "ff d7 8b 0d ?? ?? ?? ?? a1 ?? ?? ?? ??", 9, &out->globals_ok);
+            out->g_frame_skip = win_scan_u32(text, text_len, text_va, out->pacer_fn, 0xc0, "5e 5d c7 05 ?? ?? ?? ?? 01 00 00 00", 4, &out->globals_ok);
+        }
+    }
+
+    // 18. WalkFn + RoomFn + chamadas externas da arvore de salas
+    if (aob_scan_unique(text, text_len, text_va,
+            "56 57 8b 7c 24 0c 8b 47 10 85 c0 0f 84 a0 01 00 00 8b 77 10 8d 46 0a 8d 4e 04 50 51 e8",
+            0, &v) == 1) {
+        out->walk_fn = v;
+        out->matched++;
+        out->room_fn = win_scan_rel32(text, text_len, text_va, v, 0x40, "85 c0 75 07 e8 ?? ?? ?? ?? eb 05", 4);
+        unsigned tmp[32];
+        int total = aob_find_calls_to(text, text_len, text_va, v, tmp, 32);
+        int lim = total < 32 ? total : 32;
+        for (int i = 0; i < lim && out->walk_ncalls < AOB_MAX_WALK_CALLS; i++) {
+            if (tmp[i] < v || tmp[i] >= v + 0x1c0u) out->walk_calls[out->walk_ncalls++] = tmp[i];
+        }
+        if (out->room_fn) {
+            int rtot = aob_find_calls_to(text, text_len, text_va, out->room_fn, out->room_calls, AOB_MAX_ROOM_CALLS);
+            out->room_ncalls = rtot < AOB_MAX_ROOM_CALLS ? rtot : AOB_MAX_ROOM_CALLS;
+        }
+    }
+
+    // 19. CamMat (posicao e matriz de rotacao da camera do tick)
+    if (aob_scan_unique(text, text_len, text_va,
+            "b9 08 00 00 00 8b f8 50 f3 a5 8b 0d ?? ?? ?? ?? 8b 58 14 8b 78 18 03 d9 8b 70 1c 89 58 14 8b 15 ?? ?? ?? ?? 68 ?? ?? ?? ??",
+            0, &v) == 1) {
+        out->cam_mat = v;
+        out->matched++;
+        out->g_cam_pos = aob_read_u32(text, text_len, text_va, v + 12u); if (out->g_cam_pos) out->globals_ok++;
+        out->g_cam_rot = aob_read_u32(text, text_len, text_va, v + 37u); if (out->g_cam_rot) out->globals_ok++;
+    }
+
+    // 20. PoolReset (ponteiros do pool de vertices do quadro)
+    if (aob_scan_unique(text, text_len, text_va,
+            "8b 0d ?? ?? ?? ?? a3 ?? ?? ?? ?? a1 ?? ?? ?? ?? 89 0d ?? ?? ?? ?? 8b 0d ?? ?? ?? ?? a3 ?? ?? ?? ?? 33 c0 83 c1 02 a3 ?? ?? ?? ??",
+            0, &v) == 1) {
+        out->pool_reset = v;
+        out->matched++;
+        out->g_pool      = aob_read_u32(text, text_len, text_va, v + 2u);  if (out->g_pool) out->globals_ok++;
+        out->g_pool_obj  = aob_read_u32(text, text_len, text_va, v + 18u); if (out->g_pool_obj) out->globals_ok++;
+        out->g_pool_used = aob_read_u32(text, text_len, text_va, v + 39u); if (out->g_pool_used) out->globals_ok++;
+    }
+
+    // 21-24. Chamadores das pecas de malha (MeshA / MeshB com validacao cruzada de destino)
+    if (aob_scan_unique(text, text_len, text_va,
+            "8b 47 0c 33 d2 51 66 8b 56 10 52 50 e8 ?? ?? ?? ?? 83 c4 0c 8b d8",
+            12, &v) == 1) {
+        out->mesh_a_edi_call = v;
+        out->matched++;
+    }
+    if (aob_scan_unique(text, text_len, text_va,
+            "33 c0 66 8b 47 10 52 50 51 e8 ?? ?? ?? ?? 83 c4 10 c7 05 ?? ?? ?? ?? 00 00 00 00",
+            9, &v) == 1) {
+        out->mesh_a_esi_call = v;
+        out->matched++;
+    }
+    if (out->mesh_a_edi_call && out->mesh_a_esi_call) {
+        unsigned ta = aob_read_rel32_target(text, text_len, text_va, out->mesh_a_edi_call);
+        unsigned tb = aob_read_rel32_target(text, text_len, text_va, out->mesh_a_esi_call);
+        if (ta && ta == tb) out->mesh_a_fn = ta;
+    }
+    if (aob_scan_unique(text, text_len, text_va,
+            "8d 4e 34 b3 01 51 e8 ?? ?? ?? ?? 8b 56 0c 52 e8 ?? ?? ?? ?? 83 c4 08 8b 36",
+            15, &v) == 1) {
+        out->mesh_b_list_call = v;
+        out->matched++;
+    }
+    if (aob_scan_unique(text, text_len, text_va,
+            "66 a3 ?? ?? ?? ?? 52 e8 ?? ?? ?? ?? 8b 46 0c 50 e8 ?? ?? ?? ?? 83 c4 08 c7 05 ?? ?? ?? ?? 00 00 00 00",
+            16, &v) == 1) {
+        out->mesh_b_single_call = v;
+        out->matched++;
+    }
+    if (out->mesh_b_list_call && out->mesh_b_single_call) {
+        unsigned ta = aob_read_rel32_target(text, text_len, text_va, out->mesh_b_list_call);
+        unsigned tb = aob_read_rel32_target(text, text_len, text_va, out->mesh_b_single_call);
+        if (ta && ta == tb) out->mesh_b_fn = ta;
+    }
+
+    // 25. GameState (0x4d0800)
+    if (aob_scan_unique(text, text_len, text_va,
+            "c7 05 ?? ?? ?? ?? 01 00 00 00 66 8b 02 50 e8 ?? ?? ?? ?? a1 ?? ?? ?? ?? 83 c4 08 3b c6 75 07 33 c0 5e 83 c4 08 c3",
+            20, &v) == 1) {
+        out->game_state_site = v;
+        out->matched++;
+        out->g_game_state = aob_read_u32(text, text_len, text_va, v);
+        if (out->g_game_state) out->globals_ok++;
+    }
+
+    // 26. SplitScreen (0x4d2bd4)
+    if (aob_scan_unique(text, text_len, text_va,
+            "0f bf 05 ?? ?? ?? ?? 8a 88 ?? ?? ?? ?? 84 c9 74 05 e8 ?? ?? ?? ?? a0 ?? ?? ?? ?? 3c 01 75 27",
+            23, &v) == 1) {
+        out->split_scr_site = v;
+        out->matched++;
+        out->g_players = aob_read_u32(text, text_len, text_va, v);
+        if (out->g_players) out->globals_ok++;
+    }
+
+    // 27. CullQuadFn (0x41ee40) + chamadas opacas de objetos ([esi+0x66]=4)
+    if (aob_scan_unique(text, text_len, text_va,
+            "55 8b ec 83 ec 10 8b 4d 08 53 56 57 8b 19 d9 03 d8 1d ?? ?? ?? ?? df e0 f6 c4 01 0f 84 71 01 00 00",
+            0, &v) == 1) {
+        out->cull_quad_fn = v;
+        out->matched++;
+        unsigned tmp[32];
+        int total = aob_find_calls_to(text, text_len, text_va, v, tmp, 32);
+        int lim = total < 32 ? total : 32;
+        for (int i = 0; i < lim && out->cull_quad_ncalls < AOB_MAX_CULL_CALLS; i++) {
+            size_t coff = (size_t)(tmp[i] - text_va);
+            size_t start = coff > 90u ? coff - 90u : 0u;
+            for (size_t p = start; p + 4u <= coff; p++) {
+                if (text[p] == 0xC6u && text[p + 1] == 0x46u && text[p + 2] == 0x66u && text[p + 3] == 0x04u) {
+                    out->cull_quad_calls[out->cull_quad_ncalls++] = tmp[i];
+                    break;
+                }
+            }
+        }
+    }
+
+    // 28. CullTriFn (0x41efe0) + chamadas opacas de objetos ([esi+0x4e]=4)
+    if (aob_scan_unique(text, text_len, text_va,
+            "55 8b ec 83 ec 10 56 8b 75 08 57 8b 3e d9 07 d8 1d ?? ?? ?? ?? df e0 f6 c4 01 0f 84 e4 00 00 00",
+            0, &v) == 1) {
+        out->cull_tri_fn = v;
+        out->matched++;
+        unsigned tmp[32];
+        int total = aob_find_calls_to(text, text_len, text_va, v, tmp, 32);
+        int lim = total < 32 ? total : 32;
+        for (int i = 0; i < lim && out->cull_tri_ncalls < AOB_MAX_CULL_CALLS; i++) {
+            size_t coff = (size_t)(tmp[i] - text_va);
+            size_t start = coff > 90u ? coff - 90u : 0u;
+            for (size_t p = start; p + 4u <= coff; p++) {
+                if (text[p] == 0xC6u && text[p + 1] == 0x46u && text[p + 2] == 0x4Eu && text[p + 3] == 0x04u) {
+                    out->cull_tri_calls[out->cull_tri_ncalls++] = tmp[i];
+                    break;
+                }
+            }
+        }
+    }
+
+    // 29. BlobShadowCall (0x401427 -> 0x464410: renderizador das sombras circulares PS1 sob personagens)
+    if (aob_scan_unique(text, text_len, text_va,
+            "68 ?? ?? ?? ?? e8 ?? ?? ?? ?? 83 c4 04 ff 15 ?? ?? ?? ?? 0f bf 05 ?? ?? ?? ??",
+            5, &v) == 1) {
+        out->blob_shadow_call = v;
+        out->blob_shadow_fn = aob_read_rel32_target(text, text_len, text_va, v);
+        if (out->blob_shadow_fn) out->matched++;
+    }
+
     return out->matched;
 }
 
@@ -342,6 +507,24 @@ unsigned aob_map_va(const AOB_ANCHORS *a, unsigned br_va) {
     case 0x437770u: return a->cam_orbit_fn;
     case 0x45eed6u: return a->cam_update_call;
     case 0x439670u: return a->cam_update_fn;
+    case 0x4013a1u: return a->pacer_call;
+    case 0x415700u: return a->pacer_fn;
+    case 0x4052b0u: return a->walk_fn;
+    case 0x405470u: return a->room_fn;
+    case 0x406d90u: return a->mesh_a_fn;
+    case 0x406df0u: return a->mesh_b_fn;
+    case 0x464721u: return a->mesh_a_edi_call;
+    case 0x464726u: return a->mesh_a_edi_call ? a->mesh_a_edi_call + 5u : 0u;
+    case 0x469b16u: return a->mesh_a_esi_call;
+    case 0x469b1bu: return a->mesh_a_esi_call ? a->mesh_a_esi_call + 5u : 0u;
+    case 0x463f62u: return a->mesh_b_list_call;
+    case 0x463f67u: return a->mesh_b_list_call ? a->mesh_b_list_call + 5u : 0u;
+    case 0x469ad5u: return a->mesh_b_single_call;
+    case 0x469adau: return a->mesh_b_single_call ? a->mesh_b_single_call + 5u : 0u;
+    case 0x41ee40u: return a->cull_quad_fn;
+    case 0x41efe0u: return a->cull_tri_fn;
+    case 0x401427u: return a->blob_shadow_call;
+    case 0x464410u: return a->blob_shadow_fn;
 
     // Globais de Widescreen
     case 0x639ed0u: return a->g_scr_ed0;
@@ -355,8 +538,9 @@ unsigned aob_map_va(const AOB_ANCHORS *a, unsigned br_va) {
     case 0x63bf8cu: return a->g_scr_bf8c;
     case 0x639f64u: return a->g_scr_9f64;
 
-    // FOV
+    // FOV / Z-sentinel
     case 0x639eb4u: return a->g_geom_k;
+    case 0x639ebcu: return a->g_z_sent;
 
     // Draw 64k (SetCut)
     case 0x4d0874u: return a->g_setcut_a;
@@ -384,6 +568,20 @@ unsigned aob_map_va(const AOB_ANCHORS *a, unsigned br_va) {
     case 0x4d2bc3u: return a->g_rmb_reg;
     case 0x4d28e0u: return a->g_rmb_pat;
     case 0x4d28e9u: return a->g_paused;
+
+    // Worldspace / Pacer / Pool / Estado
+    case 0x639f18u: return a->g_walk_clip;
+    case 0x4d0708u: return a->g_tick_cnt;
+    case 0x639af0u: return a->g_qpc_tick;
+    case 0x639b10u: return a->g_qpc_last;
+    case 0x4d07f8u: return a->g_frame_skip;
+    case 0x639ea0u: return a->g_cam_pos;
+    case 0x639e60u: return a->g_cam_rot;
+    case 0x4d0844u: return a->g_pool;
+    case 0x4d0848u: return a->g_pool_obj;
+    case 0x4d084cu: return a->g_pool_used;
+    case 0x4d0800u: return a->g_game_state;
+    case 0x4d2bd4u: return a->g_players;
 
     default: return 0u;
     }
@@ -415,4 +613,33 @@ int aob_has_rumble(const AOB_ANCHORS *a) {
 int aob_has_camera(const AOB_ANCHORS *a) {
     return a && a->cam_orbit_call && a->cam_orbit_fn && a->cam_update_call && a->cam_update_fn
         && a->g_pad_ctx && a->g_paused;
+}
+
+int aob_has_worldspace(const AOB_ANCHORS *a) {
+    return a && a->walk_fn && a->walk_ncalls > 0
+        && a->g_cam_rot && a->g_cam_pos && a->g_geom_k
+        && a->g_scr_ef0 && a->g_walk_clip && a->g_z_sent;
+}
+
+int aob_has_pacer(const AOB_ANCHORS *a) {
+    return a && a->pacer_call && a->pacer_fn
+        && a->g_tick_cnt && a->g_qpc_tick && a->g_qpc_last
+        && a->g_frame_skip && a->g_players && a->g_game_state;
+}
+
+int aob_has_tags(const AOB_ANCHORS *a) {
+    return aob_has_worldspace(a) && a->room_fn && a->room_ncalls > 0
+        && a->mesh_a_fn && a->mesh_b_fn
+        && a->mesh_a_edi_call && a->mesh_a_esi_call
+        && a->mesh_b_list_call && a->mesh_b_single_call
+        && a->g_pool && a->g_pool_obj && a->g_pool_used;
+}
+
+int aob_has_double_sided(const AOB_ANCHORS *a) {
+    return a && a->cull_quad_fn && a->cull_tri_fn
+        && a->cull_quad_ncalls > 0 && a->cull_tri_ncalls > 0;
+}
+
+int aob_has_blob_shadow(const AOB_ANCHORS *a) {
+    return a && a->blob_shadow_call != 0 && a->blob_shadow_fn != 0;
 }

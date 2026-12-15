@@ -1,6 +1,7 @@
 // Projeção de shadow map em espaço de mundo e sombreamento cartoon Wind Waker HD (ver lighting.h).
 #include <math.h>
 #include <string.h>
+#include <ctype.h>
 #include "lighting.h"
 
 static float lt_dot3(const float a[3], const float b[3]) {
@@ -85,8 +86,9 @@ int light_build_frame(const WS_CAM *cam, float sun_azim_deg, float sun_elev_deg,
     return 1;
 }
 
-void light_shade_cartoon(const float c[3], const float n[3], const float v[3],
-                         const float L[3], const float up[3], float volume, float rim, float out[3]) {
+void light_shade_cartoon_tinted(const float c[3], const float n[3], const float v[3],
+                                const float L[3], const float up[3], float volume, float rim,
+                                const float sun_tint[3], const float sh_tint[3], float out[3]) {
     float vol = lt_clamp01(volume);
     float rm = lt_clamp01(rim);
 
@@ -95,8 +97,21 @@ void light_shade_cartoon(const float c[3], const float n[3], const float v[3],
     t = t * t * (3.0f - 2.0f * t);
 
     float sky = 0.5f + 0.5f * lt_dot3(n, up);
-    float sh[3] = { 0.66f + 0.05f * sky, 0.74f + 0.06f * sky, 0.90f + 0.08f * sky };
-    float lit[3] = { 1.07f, 1.04f, 0.96f };
+    static const float def_lit[3] = { 1.07f, 1.04f, 0.96f };
+    static const float neu_sun[3] = { 1.05f, 1.03f, 0.97f };
+    static const float def_sh_base[3] = { 0.66f, 0.74f, 0.90f };
+    static const float sh_sky_add[3] = { 0.05f, 0.06f, 0.08f };
+    float sh[3], lit[3];
+    for (int k = 0; k < 3; k++) {
+        float st = (sun_tint && sun_tint[k] > 0.0f) ? sun_tint[k] : neu_sun[k];
+        lit[k] = def_lit[k] * (st / neu_sun[k]);
+        float sb = (sh_tint && sh_tint[k] > 0.0f) ? (sh_tint[k] + 0.06f) : def_sh_base[k];
+        sh[k] = sb + sh_sky_add[k] * sky;
+    }
+
+    float luma_c = 0.299f * c[0] + 0.587f * c[1] + 0.114f * c[2];
+    float hi_damp = 1.0f - 0.70f * lt_clamp01((luma_c - 0.62f) / 0.35f);
+    float rim_hi = 1.0f - 0.72f * lt_clamp01((luma_c - 0.68f) / 0.30f);
 
     float nv = lt_clamp01(lt_dot3(n, v));
     float fresnel = powf(1.0f - nv, 2.8f);
@@ -109,10 +124,133 @@ void light_shade_cartoon(const float c[3], const float n[3], const float v[3],
 
     for (int k = 0; k < 3; k++) {
         float shade = sh[k] + (lit[k] - sh[k]) * t;
+        if (shade > 1.0f) shade = 1.0f + (shade - 1.0f) * hi_damp;
         float fac = 1.0f + (shade - 1.0f) * vol;
         float x = c[k] * fac;
-        float r_add = (1.0f - x) * rm * fresnel * rim_mask * 0.55f * rim_col[k];
+        float r_add = (1.0f - x) * rm * fresnel * rim_mask * (0.40f * rim_hi) * rim_col[k];
         out[k] = lt_clamp01(x + r_add);
+    }
+}
+
+void light_shade_cartoon(const float c[3], const float n[3], const float v[3],
+                         const float L[3], const float up[3], float volume, float rim, float out[3]) {
+    light_shade_cartoon_tinted(c, n, v, L, up, volume, rim, NULL, NULL, out);
+}
+
+static const LIGHT_PROFILE k_era_profiles[LIGHT_ERA_COUNT] = {
+    /* LIGHT_ERA_DEFAULT (Padrao / Granwich) */
+    { 225, 48, 70, 70, 65, 60, 40, 30, 35, 2400, 16000,
+      { 1.05f, 1.03f, 0.97f }, { 0.60f, 0.69f, 0.88f }, { 0.58f, 0.64f, 0.74f } },
+    /* LIGHT_ERA_AZTEC_OUT (Asteca exterior) */
+    { 215, 58, 75, 72, 70, 65, 55, 30, 32, 2600, 16000,
+      { 1.08f, 1.03f, 0.92f }, { 0.58f, 0.66f, 0.82f }, { 0.66f, 0.68f, 0.62f } },
+    /* LIGHT_ERA_AZTEC_TEMPLE (Templo asteca interior) */
+    { 225, 62, 35, 52, 92, 55, 45, 25, 22, 2200, 12000,
+      { 1.04f, 0.99f, 0.91f }, { 0.62f, 0.60f, 0.72f }, { 0.42f, 0.36f, 0.30f } },
+    /* LIGHT_ERA_VIKING (Viking) */
+    { 245, 34, 65, 68, 75, 75, 35, 35, 48, 1800, 13000,
+      { 1.01f, 1.03f, 1.06f }, { 0.56f, 0.67f, 0.90f }, { 0.62f, 0.70f, 0.80f } },
+    /* LIGHT_ERA_ARABIAN (Arabe) */
+    { 200, 64, 82, 76, 70, 65, 65, 35, 38, 2400, 15000,
+      { 1.10f, 1.03f, 0.89f }, { 0.60f, 0.62f, 0.80f }, { 0.78f, 0.68f, 0.52f } },
+    /* LIGHT_ERA_TRANSYLVANIA (Transilvania) */
+    { 260, 40, 48, 78, 95, 50, 35, 25, 55, 1400, 11000,
+      { 0.86f, 0.93f, 1.10f }, { 0.46f, 0.52f, 0.76f }, { 0.28f, 0.32f, 0.46f } },
+};
+
+static const char *const k_era_names[LIGHT_ERA_COUNT] = {
+    "Granwich", "Asteca", "Templo", "Viking", "Arabe", "Transilv."
+};
+
+const char *light_era_name(int era) {
+    if (era < 0 || era >= LIGHT_ERA_COUNT) era = LIGHT_ERA_DEFAULT;
+    return k_era_names[era];
+}
+
+int light_era_from_bze(const char *path) {
+    if (!path || !path[0]) return -1;
+    const char *base = path;
+    for (const char *p = path; *p; p++) {
+        if (*p == '\\' || *p == '/') base = p + 1;
+    }
+    char name[64];
+    int len = 0;
+    while (base[len] && base[len] != ';' && len < (int)sizeof(name) - 1) {
+        name[len] = (char)toupper((unsigned char)base[len]);
+        len++;
+    }
+    name[len] = 0;
+    if (len < 5 || strcmp(name + len - 4, ".BZE") != 0) return -1;
+    name[len - 4] = 0;
+
+    if (!strcmp(name, "TITLE") || !strcmp(name, "LOADING") ||
+        !strcmp(name, "LANGUAGE") || !strcmp(name, "RETRY") ||
+        !strcmp(name, "CREDITS") || !strncmp(name, "CC", 2) ||
+        !strncmp(name, "TEST", 4) || !strncmp(name, "DEMO", 4) ||
+        !strncmp(name, "SCREEN", 6) || !strncmp(name, "MKSCR", 5)) {
+        return -1;
+    }
+    if (!strcmp(name, "GRANNY") || !strcmp(name, "ZOO") || !strncmp(name, "FW", 2))
+        return LIGHT_ERA_DEFAULT;
+    if (!strncmp(name, "AZCASG", 6) || !strncmp(name, "AZQ", 3) || !strncmp(name, "AZR", 3) ||
+        !strcmp(name, "AZBOSS01"))
+        return LIGHT_ERA_AZTEC_TEMPLE;
+    if (!strncmp(name, "AZ", 2))
+        return LIGHT_ERA_AZTEC_OUT;
+    if (!strncmp(name, "VI", 2))
+        return LIGHT_ERA_VIKING;
+    if (!strncmp(name, "AR", 2))
+        return LIGHT_ERA_ARABIAN;
+    if (!strncmp(name, "TR", 2))
+        return LIGHT_ERA_TRANSYLVANIA;
+    return -1;
+}
+
+int light_era_from_level(int level_num) {
+    if (level_num == 3 || level_num == 4 || (level_num >= 44 && level_num <= 54))
+        return LIGHT_ERA_DEFAULT;
+    if (level_num == 6 || level_num == 16)
+        return LIGHT_ERA_AZTEC_OUT;
+    if ((level_num >= 7 && level_num <= 15))
+        return LIGHT_ERA_AZTEC_TEMPLE;
+    if (level_num >= 17 && level_num <= 27)
+        return LIGHT_ERA_VIKING;
+    if (level_num >= 28 && level_num <= 43)
+        return LIGHT_ERA_ARABIAN;
+    if (level_num >= 55 && level_num <= 66)
+        return LIGHT_ERA_TRANSYLVANIA;
+    return -1;
+}
+
+void light_profile_for_era(int era, LIGHT_PROFILE *out) {
+    if (!out) return;
+    if (era < 0 || era >= LIGHT_ERA_COUNT) era = LIGHT_ERA_DEFAULT;
+    *out = k_era_profiles[era];
+}
+
+void light_profile_for_preset(int preset, int era, const LIGHT_PROFILE *manual, LIGHT_PROFILE *out) {
+    if (!out) return;
+    if (preset == LIGHT_PRESET_MANUAL && manual) {
+        *out = *manual;
+        if (out->sun_tint[0] <= 0.0f) {
+            out->sun_tint[0] = 1.05f; out->sun_tint[1] = 1.03f; out->sun_tint[2] = 0.97f;
+        }
+        if (out->shadow_tint[0] <= 0.0f) {
+            out->shadow_tint[0] = 0.60f; out->shadow_tint[1] = 0.69f; out->shadow_tint[2] = 0.88f;
+        }
+        if (out->fog_tint[0] <= 0.0f) {
+            out->fog_tint[0] = 0.58f; out->fog_tint[1] = 0.62f; out->fog_tint[2] = 0.70f;
+        }
+        return;
+    }
+    switch (preset) {
+    case LIGHT_PRESET_DEFAULT:      light_profile_for_era(LIGHT_ERA_DEFAULT, out); break;
+    case LIGHT_PRESET_TEMPLE:       light_profile_for_era(LIGHT_ERA_AZTEC_TEMPLE, out); break;
+    case LIGHT_PRESET_ARABIAN:      light_profile_for_era(LIGHT_ERA_ARABIAN, out); break;
+    case LIGHT_PRESET_VIKING:       light_profile_for_era(LIGHT_ERA_VIKING, out); break;
+    case LIGHT_PRESET_TRANSYLVANIA: light_profile_for_era(LIGHT_ERA_TRANSYLVANIA, out); break;
+    case LIGHT_PRESET_AUTO:
+    default:                        light_profile_for_era(era, out); break;
     }
 }
 

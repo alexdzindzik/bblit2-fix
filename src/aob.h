@@ -2,9 +2,12 @@
 #include <stddef.h>
 
 #define AOB_MAX_RUMBLE_CALLS 8
+#define AOB_MAX_WALK_CALLS 8
+#define AOB_MAX_ROOM_CALLS 16
+#define AOB_MAX_CULL_CALLS 8
 
 typedef struct {
-    // 16 ancoras principais na secao .text (+ destinos/chamadas derivados)
+    // 29 ancoras principais na secao .text (+ destinos/chamadas derivados)
     unsigned set_screen;
     unsigned set_clip;
     unsigned set_geom_screen;
@@ -28,8 +31,34 @@ typedef struct {
     unsigned rumble_fn;
     unsigned rumble_calls[AOB_MAX_RUMBLE_CALLS];
     int rumble_ncalls;
+    unsigned pacer_call;
+    unsigned pacer_fn;
+    unsigned walk_fn;
+    unsigned walk_calls[AOB_MAX_WALK_CALLS];
+    int walk_ncalls;
+    unsigned room_fn;
+    unsigned room_calls[AOB_MAX_ROOM_CALLS];
+    int room_ncalls;
+    unsigned cam_mat;
+    unsigned pool_reset;
+    unsigned mesh_a_edi_call;
+    unsigned mesh_a_esi_call;
+    unsigned mesh_a_fn;
+    unsigned mesh_b_list_call;
+    unsigned mesh_b_single_call;
+    unsigned mesh_b_fn;
+    unsigned game_state_site;
+    unsigned split_scr_site;
+    unsigned cull_quad_fn;
+    unsigned cull_quad_calls[AOB_MAX_CULL_CALLS];
+    int cull_quad_ncalls;
+    unsigned cull_tri_fn;
+    unsigned cull_tri_calls[AOB_MAX_CULL_CALLS];
+    int cull_tri_ncalls;
+    unsigned blob_shadow_call;
+    unsigned blob_shadow_fn;
 
-    // 34 globais embutidos extraidos dentro das janelas locais das funcoes
+    // 47 globais embutidos extraidos dentro das janelas locais das funcoes
     // Widescreen (SetScreen)
     unsigned g_scr_ed0;
     unsigned g_scr_ec4;
@@ -44,8 +73,10 @@ typedef struct {
 
     // FOV (SetGeomScreen)
     unsigned g_geom_k;
+    unsigned g_z_sent;
 
-    // Draw 64k (SetCut)
+    // Draw 64k / Walk Clip (SetCut / SetClip)
+    unsigned g_walk_clip;
     unsigned g_setcut_a;
     unsigned g_setcut_b;
     unsigned g_cut_det;
@@ -72,8 +103,21 @@ typedef struct {
     unsigned g_rmb_pat;
     unsigned g_paused;
 
-    int matched;      // quantas das 16 ancoras .text foram encontradas com unicidade
-    int globals_ok;   // quantos globais foram extraidos (max 34)
+    // Worldspace / Pacer / Pool / Estado do jogo
+    unsigned g_tick_cnt;
+    unsigned g_qpc_tick;
+    unsigned g_qpc_last;
+    unsigned g_frame_skip;
+    unsigned g_cam_pos;
+    unsigned g_cam_rot;
+    unsigned g_pool;
+    unsigned g_pool_obj;
+    unsigned g_pool_used;
+    unsigned g_game_state;
+    unsigned g_players;
+
+    int matched;      // quantas das 29 ancoras .text foram encontradas com unicidade
+    int globals_ok;   // quantos globais foram extraidos (max 47)
 } AOB_ANCHORS;
 
 // Busca padrao AoB ("8b 4c ?? 04", max 64 bytes) em buf[0..len).
@@ -90,7 +134,7 @@ unsigned aob_read_rel32_target(const unsigned char *buf, size_t len, unsigned ba
 int aob_find_calls_to(const unsigned char *text, size_t text_len, unsigned text_va, unsigned target_va,
                       unsigned *out_calls, int max_calls);
 
-// Resolve todas as 16 ancoras e 34 globais em .text; retorna out->matched.
+// Resolve todas as 29 ancoras e 47 globais em .text; retorna out->matched.
 int aob_resolve_anchors(const unsigned char *text, size_t text_len, unsigned text_va, AOB_ANCHORS *out);
 
 // Traduz um endereco VA da versao brasileira para a ancora ou global equivalente via AoB (0 se nao mapeado).
@@ -102,3 +146,8 @@ int aob_has_draw64k(const AOB_ANCHORS *a);
 int aob_has_analog(const AOB_ANCHORS *a);
 int aob_has_rumble(const AOB_ANCHORS *a);
 int aob_has_camera(const AOB_ANCHORS *a);
+int aob_has_worldspace(const AOB_ANCHORS *a);
+int aob_has_pacer(const AOB_ANCHORS *a);
+int aob_has_tags(const AOB_ANCHORS *a);
+int aob_has_double_sided(const AOB_ANCHORS *a);
+int aob_has_blob_shadow(const AOB_ANCHORS *a);

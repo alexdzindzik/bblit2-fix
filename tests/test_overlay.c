@@ -10,7 +10,7 @@ static int g_fail, g_run;
 static void test_catalog_metadata(void) {
     int n = 0;
     const OV_ITEM *items = ov_all_items(&n);
-    CHECK(n == OV_ITEM_COUNT && n == 46 && OV_TAB_COUNT == 4);
+    CHECK(n == OV_ITEM_COUNT && n == 48 && OV_TAB_COUNT == 4);
     for (int i = 0; i < n; i++) {
         CHECK(items[i].id == i);
         CHECK(items[i].tab >= 0 && items[i].tab < OV_TAB_COUNT);
@@ -25,13 +25,19 @@ static void test_catalog_metadata(void) {
         CHECK(items[i].min_v <= items[i].def_v && items[i].def_v <= items[i].max_v);
     }
     const OV_ITEM *tab0[OV_ITEM_COUNT], *tab1[OV_ITEM_COUNT], *tab2[OV_ITEM_COUNT], *tab3[OV_ITEM_COUNT];
-    CHECK(ov_tab_items(OV_TAB_LIGHT, tab0, OV_ITEM_COUNT) == 14);
+    CHECK(ov_tab_items(OV_TAB_LIGHT, tab0, OV_ITEM_COUNT) == 16);
     CHECK(ov_tab_items(OV_TAB_VISUAL, tab1, OV_ITEM_COUNT) == 14);
     CHECK(ov_tab_items(OV_TAB_PAD, tab2, OV_ITEM_COUNT) == 12);
     CHECK(ov_tab_items(OV_TAB_SYS, tab3, OV_ITEM_COUNT) == 6);
     CHECK(strcmp(items[OV_SYS_DOUBLE_SIDED].ini_sec, "video") == 0);
     CHECK(strcmp(items[OV_SYS_DOUBLE_SIDED].ini_key, "double_sided_models") == 0);
     CHECK(items[OV_SYS_DOUBLE_SIDED].def_v == 1);
+    CHECK(strcmp(items[OV_LIGHT_PRESET].ini_sec, "lighting") == 0);
+    CHECK(strcmp(items[OV_LIGHT_PRESET].ini_key, "preset") == 0);
+    CHECK(items[OV_LIGHT_PRESET].def_v == 0);
+    CHECK(strcmp(items[OV_LIGHT_HIDE_BLOB].ini_sec, "lighting") == 0);
+    CHECK(strcmp(items[OV_LIGHT_HIDE_BLOB].ini_key, "hide_blob_shadow") == 0);
+    CHECK(items[OV_LIGHT_HIDE_BLOB].def_v == 1);
     CHECK(strcmp(ov_tab_name(OV_TAB_LIGHT), "ILUMINACAO") == 0);
     CHECK(strcmp(ov_tab_name(OV_TAB_VISUAL), "VISUAL") == 0);
     CHECK(strcmp(ov_tab_name(OV_TAB_PAD), "CONTROLE") == 0);
@@ -51,6 +57,14 @@ static void test_catalog_metadata(void) {
     CHECK(strcmp(buf, "LIGADO") == 0);
     ov_format_value(&items[OV_SYS_FPS], v.val[OV_SYS_FPS], buf, sizeof buf);
     CHECK(strcmp(buf, "Monitor") == 0);
+    ov_format_value(&items[OV_LIGHT_PRESET], v.val[OV_LIGHT_PRESET], buf, sizeof buf);
+    CHECK(strcmp(buf, "Auto (Era)") == 0);
+    ov_format_light_preset(0, "Templo", buf, sizeof buf);
+    CHECK(strcmp(buf, "Auto (Templo)") == 0);
+    ov_format_light_preset(1, "Templo", buf, sizeof buf);
+    CHECK(strcmp(buf, "Manual") == 0);
+    ov_format_value(&items[OV_LIGHT_HIDE_BLOB], v.val[OV_LIGHT_HIDE_BLOB], buf, sizeof buf);
+    CHECK(strcmp(buf, "LIGADO") == 0);
 }
 
 static void test_combo_select_start_and_block(void) {
@@ -129,26 +143,27 @@ static void test_tabs_scroll_and_adjustments(void) {
     in.tab_next = 0; ov_step(&st, &v, &in, 200, &act);
 
     unsigned t = 300;
-    for (int k = 0; k < 13; k++) {
+    for (int k = 0; k < 15; k++) {
         in.down = 1; ov_step(&st, &v, &in, t, &act); t += 20;
         in.down = 0; ov_step(&st, &v, &in, t, &act); t += 20;
     }
-    CHECK(st.cursor == 13 && st.scroll == 4);
+    CHECK(st.cursor == 15 && st.scroll == 6);
 
     v.val[OV_LIGHT_FOG_END] = 4000;
     in.up = 1; ov_step(&st, &v, &in, t, &act); t += 20;
     in.up = 0; ov_step(&st, &v, &in, t, &act); t += 20;
-    CHECK(st.cursor == 12);
+    CHECK(st.cursor == 14);
     v.val[OV_LIGHT_FOG_START] = 3750;
     in.right = 1; ov_step(&st, &v, &in, t, &act); t += 20;
     CHECK(act.changed && v.val[OV_LIGHT_FOG_START] == 4000 && v.val[OV_LIGHT_FOG_END] >= 4500);
+    CHECK(v.val[OV_LIGHT_PRESET] == 1); /* ajuste manual muda perfil para Manual */
     in.right = 0; ov_step(&st, &v, &in, t, &act); t += 20;
 
-    for (int k = 0; k < 11; k++) {
+    for (int k = 0; k < 12; k++) {
         in.up = 1; ov_step(&st, &v, &in, t, &act); t += 20;
         in.up = 0; ov_step(&st, &v, &in, t, &act); t += 20;
     }
-    CHECK(st.cursor == 1);
+    CHECK(st.cursor == 2);
     v.val[OV_LIGHT_AZIM] = 0;
     in.left = 1; ov_step(&st, &v, &in, t, &act);
     CHECK(act.changed && v.val[OV_LIGHT_AZIM] == 355);
@@ -165,26 +180,37 @@ static void test_tabs_scroll_and_adjustments(void) {
     CHECK(act.changed && v.val[OV_LIGHT_AZIM] == 0);
     in.right = 0; ov_step(&st, &v, &in, t + 380, &act);
 
+    /* Item 1 = OV_LIGHT_PRESET: cicla 1 -> 0 -> 6 */
     in.up = 1; ov_step(&st, &v, &in, t + 400, &act);
     in.up = 0; ov_step(&st, &v, &in, t + 420, &act);
+    CHECK(st.cursor == 1);
+    in.left = 1; ov_step(&st, &v, &in, t + 440, &act);
+    CHECK(act.changed && v.val[OV_LIGHT_PRESET] == 0);
+    in.left = 0; ov_step(&st, &v, &in, t + 460, &act);
+    in.left = 1; ov_step(&st, &v, &in, t + 480, &act);
+    CHECK(act.changed && v.val[OV_LIGHT_PRESET] == 6);
+    in.left = 0; ov_step(&st, &v, &in, t + 500, &act);
+
+    in.up = 1; ov_step(&st, &v, &in, t + 520, &act);
+    in.up = 0; ov_step(&st, &v, &in, t + 540, &act);
     CHECK(st.cursor == 0 && v.val[OV_LIGHT_ON] == 1);
-    in.accept = 1; ov_step(&st, &v, &in, t + 440, &act);
+    in.accept = 1; ov_step(&st, &v, &in, t + 560, &act);
     CHECK(act.changed && v.val[OV_LIGHT_ON] == 0);
-    in.accept = 0; ov_step(&st, &v, &in, t + 460, &act);
-    in.right = 1; ov_step(&st, &v, &in, t + 480, &act);
+    in.accept = 0; ov_step(&st, &v, &in, t + 580, &act);
+    in.right = 1; ov_step(&st, &v, &in, t + 600, &act);
     CHECK(act.changed && v.val[OV_LIGHT_ON] == 1);
-    in.right = 0; ov_step(&st, &v, &in, t + 500, &act);
+    in.right = 0; ov_step(&st, &v, &in, t + 620, &act);
 
     v.val[OV_FOV] = 120;
     v.val[OV_LIGHT_FOG] = 90;
-    in.save = 1; ov_step(&st, &v, &in, t + 520, &act);
+    in.save = 1; ov_step(&st, &v, &in, t + 640, &act);
     CHECK(act.save_ini);
-    in.save = 0; ov_step(&st, &v, &in, t + 540, &act);
+    in.save = 0; ov_step(&st, &v, &in, t + 660, &act);
 
-    in.reset = 1; ov_step(&st, &v, &in, t + 560, &act);
+    in.reset = 1; ov_step(&st, &v, &in, t + 680, &act);
     CHECK(act.changed && v.val[OV_LIGHT_FOG] == 35 && v.val[OV_FOV] == 120 && st.toast[0] != 0);
-    CHECK(ov_blocks_game_input(&st, t + 560));
-    in.reset = 0; ov_step(&st, &v, &in, t + 3200, &act);
+    CHECK(ov_blocks_game_input(&st, t + 680));
+    in.reset = 0; ov_step(&st, &v, &in, t + 3300, &act);
     CHECK(st.toast[0] == 0);
 }
 

@@ -6,12 +6,14 @@
 static const OV_ITEM k_items[OV_ITEM_COUNT] = {
     /* Aba 0: ILUMINACAO */
     { OV_TAB_LIGHT, OV_LIGHT_ON,        "Iluminacao Cartoon", "lighting", "enabled",          OV_TOGGLE,    0,     1,    1,     1, "" },
+    { OV_TAB_LIGHT, OV_LIGHT_PRESET,    "Perfil de Luz",      "lighting", "preset",           OV_CHOICE,    0,     6,    1,     0, "" },
     { OV_TAB_LIGHT, OV_LIGHT_AZIM,      "Direcao do Sol",     "lighting", "sun_azimuth",      OV_ANGLE,     0,   359,    5,   225, " deg" },
     { OV_TAB_LIGHT, OV_LIGHT_ELEV,      "Altura do Sol",      "lighting", "sun_elevation",    OV_SLIDER,   10,    85,    2,    48, " deg" },
     { OV_TAB_LIGHT, OV_LIGHT_SUN_STR,   "Forca do Sol",       "lighting", "sun_strength",     OV_SLIDER,    0,   100,    5,    70, "%" },
     { OV_TAB_LIGHT, OV_LIGHT_SHADOWS,   "Sombras Reais",      "lighting", "shadows",          OV_SLIDER,    0,   100,    5,    70, "%" },
     { OV_TAB_LIGHT, OV_LIGHT_SM_RADIUS, "Raio das Sombras",   "lighting", "shadow_radius",    OV_SLIDER, 1000,  6000,  200,  1800, "" },
     { OV_TAB_LIGHT, OV_LIGHT_SCENERY_SH,"Sombras do Cenario", "lighting", "scenery_shadows",  OV_TOGGLE,    0,     1,    1,     0, "" },
+    { OV_TAB_LIGHT, OV_LIGHT_HIDE_BLOB, "Ocultar Sombra PS1", "lighting", "hide_blob_shadow", OV_TOGGLE,    0,     1,    1,     1, "" },
     { OV_TAB_LIGHT, OV_LIGHT_EMIS,      "Luzes Emissivas",    "lighting", "emissive_lights",  OV_SLIDER,    0,   100,    5,    65, "%" },
     { OV_TAB_LIGHT, OV_LIGHT_WATER,     "Reflexos na Agua",   "lighting", "water_effects",    OV_SLIDER,    0,   100,    5,    60, "%" },
     { OV_TAB_LIGHT, OV_LIGHT_GOLD,      "Brilho no Ouro",     "lighting", "gold_sheen",       OV_SLIDER,    0,   100,    5,    40, "%" },
@@ -116,6 +118,20 @@ void ov_format_fps_value(int val, int monitor_hz, char *buf, int cap) {
     }
 }
 
+static const char *const k_light_preset_names[7] = {
+    "Auto (Era)", "Manual", "Padrao", "Templo", "Arabe", "Viking", "Transilvania"
+};
+
+void ov_format_light_preset(int val, const char *era_name, char *buf, int cap) {
+    if (!buf || cap <= 0) return;
+    if (val < 0 || val >= 7) val = 0;
+    if (val == 0 && era_name && era_name[0]) {
+        snprintf(buf, (size_t)cap, "Auto (%s)", era_name);
+        return;
+    }
+    snprintf(buf, (size_t)cap, "%s", k_light_preset_names[val]);
+}
+
 static void clamp_scroll(OV_STATE *st, int count) {
     int vis = st->visible_rows > 0 ? st->visible_rows : 10;
     if (st->cursor < 0) st->cursor = 0;
@@ -193,6 +209,9 @@ void ov_clamp_values(OV_VALUES *v) {
                     if (f > 360) f = 360;
                 }
                 v->val[i] = f;
+            } else {
+                if (v->val[i] < it->min_v) v->val[i] = it->min_v;
+                if (v->val[i] > it->max_v) v->val[i] = it->max_v;
             }
         } else {
             if (v->val[i] < it->min_v) v->val[i] = it->min_v;
@@ -213,6 +232,8 @@ void ov_format_value(const OV_ITEM *it, int val, char *buf, int cap) {
         snprintf(buf, (size_t)cap, "%s", val ? "LIGADO" : "DESLIGADO");
     } else if (it->kind == OV_CHOICE && it->id == OV_SYS_FPS) {
         ov_format_fps_value(val, 0, buf, cap);
+    } else if (it->kind == OV_CHOICE && it->id == OV_LIGHT_PRESET) {
+        ov_format_light_preset(val, NULL, buf, cap);
     } else {
         snprintf(buf, (size_t)cap, "%d%s", val, it->unit ? it->unit : "");
     }
@@ -247,20 +268,40 @@ static int apply_delta(OV_VALUES *v, const OV_ITEM *it, int dir, int fast) {
         v->val[it->id] = ov_fps_preset_step(prev, dir);
         return v->val[it->id] != prev;
     }
+    if (it->kind == OV_CHOICE && it->id == OV_LIGHT_PRESET) {
+        int n = it->max_v - it->min_v + 1;
+        int np = prev + (dir >= 0 ? 1 : -1);
+        if (np < it->min_v) np += n;
+        if (np > it->max_v) np -= n;
+        v->val[it->id] = np;
+        return v->val[it->id] != prev;
+    }
     int step = it->step * (fast && it->step * 2 <= (it->max_v - it->min_v) ? 2 : 1);
     if (step < 1) step = 1;
+    int changed = 0;
     if (it->kind == OV_ANGLE) {
         int a = (prev + dir * step) % 360;
         if (a < 0) a += 360;
         v->val[it->id] = a;
-        return v->val[it->id] != prev;
+        changed = v->val[it->id] != prev;
+    } else {
+        int nv = prev + dir * step;
+        if (nv < it->min_v) nv = it->min_v;
+        if (nv > it->max_v) nv = it->max_v;
+        v->val[it->id] = nv;
+        ov_clamp_values(v);
+        changed = v->val[it->id] != prev;
     }
-    int nv = prev + dir * step;
-    if (nv < it->min_v) nv = it->min_v;
-    if (nv > it->max_v) nv = it->max_v;
-    v->val[it->id] = nv;
-    ov_clamp_values(v);
-    return v->val[it->id] != prev;
+    if (changed && v->val[OV_LIGHT_PRESET] != 1) {
+        int id = it->id;
+        if (id == OV_LIGHT_AZIM || id == OV_LIGHT_ELEV || id == OV_LIGHT_SUN_STR ||
+            id == OV_LIGHT_SHADOWS || id == OV_LIGHT_EMIS || id == OV_LIGHT_WATER ||
+            id == OV_LIGHT_GOLD || id == OV_LIGHT_SPEC || id == OV_LIGHT_FOG ||
+            id == OV_LIGHT_FOG_START || id == OV_LIGHT_FOG_END) {
+            v->val[OV_LIGHT_PRESET] = 1;
+        }
+    }
+    return changed;
 }
 
 void ov_step(OV_STATE *st, OV_VALUES *v, const OV_INPUT *in, unsigned now_ms, OV_ACTIONS *act) {

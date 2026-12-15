@@ -67,11 +67,15 @@ In **v0.20**, world-space cartoon lighting adds real shadows cast by characters,
 
 ![Modern Cartoon Lighting v0.20](docs/iluminacao_cartoon.jpg)
 
-In **v0.21+**, the **Live In-Game Overlay Menu** (**Select + Start** on a controller or **Insert / F1** on the keyboard) lets you tweak 46 lighting, visual, controller, and system options live and save straight to `bblit2fix.ini` (2560×1440):
+In **v0.23**, **era-aware lighting profiles** (`Auto (Temple)`, `Arabian`, `Viking`, `Transylvania`, `Aztec`, `Default`) automatically adapt sun, shadow, and fog mood per level, **flames and particles** smoothly reproject on camera rotation up to 144 FPS, **Bloom & specular** preserve bright faces and matte stone, and the **original PS1 blob shadow disc** is hidden cleanly in favor of real 3D shadows (2560×1440):
+
+![Aztec Temple — Era Lighting v0.23](docs/templo_asteca.jpg)
+
+In **v0.21+**, the **Live In-Game Overlay Menu** (**Select + Start** on a controller or **Insert / F1** on the keyboard) lets you tweak 48 lighting, visual, controller, and system options live and save straight to `bblit2fix.ini` (2560×1440):
 
 ![Live Overlay Menu v0.21](docs/overlay_menu.jpg)
 
-The first 3 overlay tabs (`ILUMINACAO`, `VISUAL`, and `CONTROLE` — **v0.22** also adds a 4th `SISTEMA` tab with a corner FPS + 1% low counter, live FPS target switching, HUD shadow, double-sided models, and Photo Mode):
+The overlay tabs (`ILUMINACAO`, `VISUAL`, `CONTROLE`, and `SISTEMA` — expanded in **v0.22–0.23** with era lighting presets, PS1 blob shadow toggle, corner FPS + 1% low counter, live FPS target switching, HUD shadow, double-sided models, and Photo Mode):
 
 ![Overlay Menu Tabs v0.21](docs/overlay_abas.jpg)
 
@@ -80,7 +84,7 @@ The first 3 overlay tabs (`ILUMINACAO`, `VISUAL`, and `CONTROLE` — **v0.22** a
 **Video**
 - **Full screen at your monitor's resolution**, without changing the display mode and without a 16-bit desktop (the original refuses to start on modern Windows: "You must set your desktop bit depth to 16bit").
 - **True widescreen (Hor+)**: in 16:9 you see more of the level on the sides, nothing stretched. The 3D HUD icons stay next to their counters.
-- **Smooth motion at 60, 120, 144 fps or your monitor's rate**: the game logic stays at 30 Hz, as in the original; between two ticks the mod shows in-between frames with the level, camera, characters, objects and 2D effects interpolated. The image is one tick (~33 ms) behind the game. `fps=30` brings back the original.
+- **Smooth motion at 60, 120, 144 fps or your monitor's rate**: the game logic stays at 30 Hz, as in the original; between two ticks the mod shows in-between frames with the level, camera, characters, objects and 2D effects interpolated (including world-space camera reprojection for 3D flames and particles since v0.23). The image is one tick (~33 ms) behind the game. `fps=30` brings back the original.
 - **Anti-aliasing**: MSAA 4× plus 2× supersampling.
 - **Mipmaps and 16× anisotropic filtering**: less shimmering in the distance.
 - **Longer view distance** (up to 4×), and items, characters and objects pop in from 2× farther (up to 4×), with detailed models kept longer before the simplified ones (LOD).
@@ -91,8 +95,8 @@ The first 3 overlay tabs (`ILUMINACAO`, `VISUAL`, and `CONTROLE` — **v0.22** a
 - **2D menus in true 16:9**: the main menu, configuration screens, loading screen and intros fill the screen; the mod measures the game's ring background and continues it to the edges.
 - **Soft shadow behind the level HUD** (`[hud] shadow`).
 - **Cartoon look** (`[toon]`): outline around characters and objects, volume lighting, rim light and bounce light.
-- **Modern cartoon lighting** (new in 0.20, `[lighting]`): 2048×2048 world-space shadow mapping cast by characters, enemies, items and objects, warm *Wind Waker HD*-style sun shading with smooth Gouraud terrain preserved, up to 8 automatic dynamic point lights from torches/flames/portals, water sky reflections & sparkles, soft gold sheen and sky-adaptive atmospheric fog. **F7** toggles it live in-game.
-- **Live in-game overlay menu** (new in 0.21, expanded in 0.22): press **Select (Back) + Start** on an Xbox/XInput controller or **Insert** / **F1** on the keyboard to open a translucent 4-tab panel (`ILUMINACAO`, `VISUAL`, `CONTROLE`, `SISTEMA`) with 46 real-time sliders & toggles — including corner FPS + 1% low counter (`[hud] show_fps`), live FPS target switching (`Monitor/30/60/90/120/144/165/240`), HUD shadow, double-sided models, and **Photo Mode** (**F6** hides the HUD / freeze scene in the overlay) — and save directly to `bblit2fix.ini` with **X** (or **F5**).
+- **Modern cartoon lighting** (new in 0.20, expanded in 0.23, `[lighting]`): 2048×2048 world-space shadow mapping cast by characters, enemies, items and objects, optional hiding of the original dark PS1 blob shadow disc (`hide_blob_shadow=1`), automatic **era lighting profiles** (`preset=0`: Granwich, Aztec, Temple, Arabian, Viking, Transylvania) with warm *Wind Waker HD*-style sun shading and smooth Gouraud terrain preserved, up to 8 automatic dynamic point lights from torches/flames/portals, water sky reflections & sparkles, restrained gold sheen on real gold only, highlight-safe Bloom, and sky-adaptive atmospheric fog. **F7** toggles it live in-game.
+- **Live in-game overlay menu** (new in 0.21, expanded in 0.22–0.23): press **Select (Back) + Start** on an Xbox/XInput controller or **Insert** / **F1** on the keyboard to open a translucent 4-tab panel (`ILUMINACAO`, `VISUAL`, `CONTROLE`, `SISTEMA`) with 48 real-time sliders & toggles — including era lighting presets, PS1 blob shadow toggle, corner FPS + 1% low counter (`[hud] show_fps`), live FPS target switching (`Monitor/30/60/90/120/144/165/240`), HUD shadow, double-sided models, and **Photo Mode** (**F6** hides the HUD / freeze scene in the overlay) — and save directly to `bblit2fix.ini` with **X** (or **F5**).
 - **Optional post-processing**: bloom, adaptive sharpening (CAS), saturation, contrast, vignette and gamma brightness.
 - The Video menu brightness no longer creeps up by itself every time the screen opens (`stable_brightness`).
 - **Automatic quality**: if the PC cannot hold 30 fps in a level, the mod lowers the anti-aliasing.
@@ -193,6 +197,8 @@ If you have more than one game disc in drives at the same time, the game uses th
 | `rim` | `[toon]` | 30 | **Rim light** on the edge of the shadow side (0–100) |
 | `bounce_light` | `[toon]` | 40 | Bounce light: a surface's color tints what is near it (0–100; needs `[postfx] enabled=1`) |
 | `enabled` | `[lighting]` | 1 | Turns on Modern Cartoon Lighting and world-space Shadow Mapping (**F7** toggles live) |
+| `preset` | `[lighting]` | 0 | Lighting profile: 0 = Auto per Era, 1 = Manual, 2 = Default, 3 = Temple, 4 = Arabian, 5 = Viking, 6 = Transylvania |
+| `hide_blob_shadow` | `[lighting]` | 1 | 1 = hides the original dark PS1 blob shadow disc under characters when real 3D shadows are active |
 | `sun_azimuth` / `sun_elevation` | `[lighting]` | 225 / 48 | Fixed world-space sun direction: azimuth (0–359°) and elevation above horizon (10–85°) |
 | `sun_strength` / `shadows` | `[lighting]` | 70 / 70 | Stylized sun lighting strength (0–100) and real cast shadow opacity (0–100) |
 | `shadow_resolution` / `shadow_radius` | `[lighting]` | 2048 / 1800 | Shadow Map resolution (1024, 2048 or 4096) and radius in world units (1000–6000) |

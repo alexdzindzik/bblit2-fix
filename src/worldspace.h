@@ -26,6 +26,15 @@ int ws_cam_lerp(const WS_CAM *a, const WS_CAM *b, float alpha, WS_CAM *out);
 // Desprojeta um ponto do GL do jogo (x_scr, y_scr, z_gl) para o espaço de vista isotrópico (1:1 em mundo).
 void ws_unproject_view(float x_scr, float y_scr, float z_gl, float K, float sx_eff, float sy_eff, float sz_eff, float out_v[3]);
 
+// Projeta ponto do espaço de vista isotrópico de volta para coordenadas GL do jogo (inverso de ws_unproject_view).
+// Devolve 1 se estiver à frente da câmera (z_gl < -2), 0 caso contrário.
+int ws_project_view(const float v[3], float K, float sx_eff, float sy_eff, float sz_eff, float out_scr[3]);
+
+// Reprojeta um ponto 3D da tela de cam_from para a tela de cam_to mantendo a posição fixa no mundo.
+// Devolve 1 se válido em ambas as câmeras (z_gl < -2), 0 caso contrário.
+int ws_reproject_screen(const WS_CAM *cam_from, float K_from, const WS_CAM *cam_to, float K_to,
+                        const float p_from[3], float out_to[3]);
+
 // Converte direção do mundo para o espaço de vista (toon_view).
 void ws_world_to_view_dir(const WS_CAM *cam, const float wdir[3], float vdir[3]);
 
