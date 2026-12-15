@@ -53,7 +53,7 @@
 #include "overlay.h"
 
 #ifndef FIX_VERSION
-#define FIX_VERSION "0.23.0"
+#define FIX_VERSION "0.24.0"
 #endif
 
 // ---------------------------------------------------------------- versões do bblit2.exe
