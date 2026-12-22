@@ -58,11 +58,15 @@ Na **v0.24**, a **calibração visual por Era** aprimora cada cenário preservan
 
 ![Vitrine das Eras e HUD v0.24](docs/eras_v024.jpg)
 
-Na **v0.21–0.24**, o **Menu Overlay ao vivo** (**Select + Start** no controle ou **Insert / F1** no teclado) permite ajustar todas as **51 opções** de iluminação, visual, controle e sistema em tempo real — incluindo **badge colorido da Era ativa** no cabeçalho, `Limiar do Bloom`, seleção ao vivo de `Tela Sem Bordas` e `Monitor` (com redimensionamento dinâmico do FBO) e avisos flutuantes de atalhos (`F12`, `Ctrl+F12`, `F7`, `F6`) — e salvar direto no `bblit2fix.ini` (2560×1440):
+Na **v0.25**, a **Evolução PBR para o cenário** adiciona mapas de relevo (`_n.bmp`) e material (`_r.bmp`: rugosidade, metal e AO de fendas) às texturas de `hd\cena` com um **gerador offline incluso** (`tools/hd_pbr/`), além de **Céu HD pintado por Era** (com suporte opcional a `hd\sky\<era>.bmp`), iluminação hemisférica (IBL) e **água com reflexos SSR e cáusticas** — tudo preservando o estilo cartoon clássico (2560×1440):
+
+![Evolução PBR, Céu HD e Água SSR v0.25](docs/pbr_v025.jpg)
+
+Na **v0.21–0.25**, o **Menu Overlay ao vivo** (**Select + Start** no controle ou **Insert / F1** no teclado) permite ajustar todas as **57 opções** de iluminação, PBR, céu HD, reflexo na água (SSR), visual, controle e sistema em tempo real — incluindo **badge colorido da Era ativa** no cabeçalho, `Limiar do Bloom`, seleção ao vivo de `Tela Sem Bordas` e `Monitor` (com redimensionamento dinâmico do FBO) e avisos flutuantes de atalhos (`F12`, `Ctrl+F12`, `F7`, `F6`) — e salvar direto no `bblit2fix.ini` (2560×1440):
 
 ![Menu Overlay ao vivo v0.24](docs/overlay_menu.jpg)
 
-As 4 abas do overlay (`ILUMINACAO`, `VISUAL`, `CONTROLE` e `SISTEMA` — ampliadas na **v0.22–0.24** com perfis de luz por era, badge da Era ativa, ocultação da sombra PS1, `Limiar do Bloom`, contador de FPS + 1% pior, troca de FPS alvo ao vivo, `Tela Sem Bordas` + seleção de `Monitor`, sombra do HUD, modelos dupla face, Modo Foto e toasts flutuantes de confirmação):
+As 4 abas do overlay (`ILUMINACAO`, `VISUAL`, `CONTROLE` e `SISTEMA` — ampliadas na **v0.22–0.25** com perfis de luz por era, controles de Evolução PBR / Céu HD / Água SSR, badge da Era ativa, ocultação da sombra PS1, `Limiar do Bloom`, contador de FPS + 1% pior, troca de FPS alvo ao vivo, `Tela Sem Bordas` + seleção de `Monitor`, sombra do HUD, modelos dupla face, Modo Foto e toasts flutuantes de confirmação):
 
 ![Abas do Menu Overlay v0.24](docs/overlay_abas.jpg)
 
@@ -247,8 +251,11 @@ As imagens do pacote foram feitas a partir da arte do próprio jogo, para uso co
 | `experimental_aob` | `[fix]` | 0 | 1 = tenta ativar o mod por assinatura de bytes em versões desconhecidas do `bblit2.exe` (experimental) |
 | `emissive_lights` | `[lighting]` | 65 | Luzes dinâmicas automáticas para tochas, chamas, portais e magias, até 8 em 3D (0–100) |
 | `water_effects` / `gold_sheen` | `[lighting]` | 60 / 40 | Reflexos do céu e brilhos animados na água (0–100) e brilho suave no ouro (0–100) |
+| `enabled` | `[pbr]` | 1 | Evolução PBR (v0.25): mapas `_n.bmp`/`_r.bmp` de `hd\cena`, gerados com `tools/hd_pbr/gerar_pbr.py` |
+| `normal_strength` / `roughness_scale` / `ao_strength` | `[pbr]` | 75 / 100 / 55 | Força do relevo (0–150%), escala da rugosidade (50–200%) e AO de fendas (0–100%) |
+| `skybox_hd` / `water_ssr` | `[pbr]` | 100 / 75 | Céu HD pintado por Era (`hd\sky\<era>.bmp` opcional) e reflexo SSR na água (0–100%) |
 
-**Select (Back) + Start** (controle) ou **Insert** / **F1** (teclado) abrem e fecham o menu overlay ao vivo. **F6** alterna o Modo Foto (oculta o HUD para capturas). **F7** alterna a iluminação cartoon moderna ao vivo. **F12** salva uma captura da tela do jogo, na resolução do monitor e sem perdas, em `bin\capturas\`. **Ctrl+F12** alterna o cenário entre as texturas remasterizadas (`hd\cena`) e as originais.
+**Select (Back) + Start** (controle) ou **Insert** / **F1** (teclado) abrem e fecham o menu overlay ao vivo (57 opções). **F6** alterna o Modo Foto (oculta o HUD para capturas). **F7** alterna a iluminação cartoon moderna ao vivo. **F12** salva uma captura da tela do jogo, na resolução do monitor e sem perdas, em `bin\capturas\`. **Ctrl+F12** alterna o cenário entre as texturas remasterizadas (`hd\cena`) e as originais.
 
 Com `debug=1` (seção `[fix]`), algumas teclas ajudam a comparar: **Shift+F7** alterna vistas de diagnóstico da iluminação (luz, shadow map e normais), **F9** passa pelas combinações de alcance dos objetos e LOD do mod e originais, **Shift+F9** alterna presets de FOV ao vivo, **F10** liga/desliga o analógico 360° nativo, **Shift+F10** alterna a câmera analógica proporcional do stick direito, **F11** liga e desliga os efeitos de imagem e o contorno, **Shift+F11** mostra cada efeito separado (máscara do contorno, profundidade e luz rebatida), **Ctrl+F11** alterna a luz rebatida entre o valor do ini, desligada e o dobro, **F2** pinta o que não está sendo interpolado (por cor, conforme o motivo), **F3** desliga os quadros intermediários (volta aos 30 do jogo, para comparar) e **F8** finge que o controle foi desconectado/conectado (para testar as dicas). Com `debug=1`, o F12 também grava uma cópia pequena em `capturas\ultima.bmp`; e o log registra os erros do OpenGL com o texto do driver e o trecho do mod em que apareceram. O log de fps traz também o "1% pior" (fps médio do 1% de quadros mais lentos). Com `debug=1`, as teclas Esc, Enter, setas, F4, Q, W, E, R, A, S, D e F apertadas no Windows também chegam ao jogo (para testar a distância, por acesso remoto). `dump_textures=1` grava as texturas carregadas em `texdump.bin`, com a assinatura usada pela lista HD; uma lista extra pode ir em `bin\bblit2fix_hd.txt` (uma assinatura hexadecimal por linha).
 

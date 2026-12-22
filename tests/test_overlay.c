@@ -10,7 +10,7 @@ static int g_fail, g_run;
 static void test_catalog_metadata(void) {
     int n = 0;
     const OV_ITEM *items = ov_all_items(&n);
-    CHECK(n == OV_ITEM_COUNT && n == 51 && OV_TAB_COUNT == 4);
+    CHECK(n == OV_ITEM_COUNT && n == 57 && OV_TAB_COUNT == 4);
     for (int i = 0; i < n; i++) {
         CHECK(items[i].id == i);
         CHECK(items[i].tab >= 0 && items[i].tab < OV_TAB_COUNT);
@@ -25,7 +25,7 @@ static void test_catalog_metadata(void) {
         CHECK(items[i].min_v <= items[i].def_v && items[i].def_v <= items[i].max_v);
     }
     const OV_ITEM *tab0[OV_ITEM_COUNT], *tab1[OV_ITEM_COUNT], *tab2[OV_ITEM_COUNT], *tab3[OV_ITEM_COUNT];
-    CHECK(ov_tab_items(OV_TAB_LIGHT, tab0, OV_ITEM_COUNT) == 16);
+    CHECK(ov_tab_items(OV_TAB_LIGHT, tab0, OV_ITEM_COUNT) == 22);
     CHECK(ov_tab_items(OV_TAB_VISUAL, tab1, OV_ITEM_COUNT) == 15);
     CHECK(ov_tab_items(OV_TAB_PAD, tab2, OV_ITEM_COUNT) == 12);
     CHECK(ov_tab_items(OV_TAB_SYS, tab3, OV_ITEM_COUNT) == 8);
@@ -38,6 +38,12 @@ static void test_catalog_metadata(void) {
     CHECK(strcmp(items[OV_LIGHT_HIDE_BLOB].ini_sec, "lighting") == 0);
     CHECK(strcmp(items[OV_LIGHT_HIDE_BLOB].ini_key, "hide_blob_shadow") == 0);
     CHECK(items[OV_LIGHT_HIDE_BLOB].def_v == 1);
+    CHECK(strcmp(items[OV_PBR_ON].ini_sec, "pbr") == 0 && strcmp(items[OV_PBR_ON].ini_key, "enabled") == 0 && items[OV_PBR_ON].def_v == 1);
+    CHECK(strcmp(items[OV_PBR_NORM].ini_sec, "pbr") == 0 && strcmp(items[OV_PBR_NORM].ini_key, "normal_strength") == 0 && items[OV_PBR_NORM].def_v == 75);
+    CHECK(strcmp(items[OV_PBR_ROUGH].ini_sec, "pbr") == 0 && strcmp(items[OV_PBR_ROUGH].ini_key, "roughness_scale") == 0 && items[OV_PBR_ROUGH].def_v == 100);
+    CHECK(strcmp(items[OV_PBR_AO].ini_sec, "pbr") == 0 && strcmp(items[OV_PBR_AO].ini_key, "ao_strength") == 0 && items[OV_PBR_AO].def_v == 55);
+    CHECK(strcmp(items[OV_PBR_SKY].ini_sec, "pbr") == 0 && strcmp(items[OV_PBR_SKY].ini_key, "skybox_hd") == 0 && items[OV_PBR_SKY].def_v == 100);
+    CHECK(strcmp(items[OV_PBR_SSR].ini_sec, "pbr") == 0 && strcmp(items[OV_PBR_SSR].ini_key, "water_ssr") == 0 && items[OV_PBR_SSR].def_v == 75);
     CHECK(strcmp(ov_tab_name(OV_TAB_LIGHT), "ILUMINACAO") == 0);
     CHECK(strcmp(ov_tab_name(OV_TAB_VISUAL), "VISUAL") == 0);
     CHECK(strcmp(ov_tab_name(OV_TAB_PAD), "CONTROLE") == 0);
