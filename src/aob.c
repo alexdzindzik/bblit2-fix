@@ -4,6 +4,7 @@
 
 #define AOB_MAX_PAT 64
 
+// Converte um caractere hexadecimal ('0'..'9', 'a'..'f', 'A'..'F') em 0..15; devolve -1 se invalido.
 static int hex_val(char c) {
     if (c >= '0' && c <= '9') return c - '0';
     if (c >= 'a' && c <= 'f') return c - 'a' + 10;
@@ -11,6 +12,8 @@ static int hex_val(char c) {
     return -1;
 }
 
+// Interpreta uma assinatura textual (ex.: "8b 4c ?? 04") em vetores de bytes e mascara.
+// Devolve a quantidade de bytes ou -1 se o padrao for invalido/maior que AOB_MAX_PAT.
 static int parse_pattern(const char *pattern, unsigned char *bytes, unsigned char *mask) {
     if (!pattern) return -1;
     int n = 0;
@@ -37,6 +40,8 @@ static int parse_pattern(const char *pattern, unsigned char *bytes, unsigned cha
     return n > 0 ? n : -1;
 }
 
+// Procura um padrao AoB em buf[0..len). Devolve 1 se unico (gravando base_va + pos + offset em out_va),
+// 0 se nao encontrado ou -1 se ambiguo/invalido.
 int aob_scan_unique(const unsigned char *buf, size_t len, unsigned base_va, const char *pattern, int offset, unsigned *out_va) {
     if (out_va) *out_va = 0;
     if (!buf || !pattern) return -1;
@@ -73,6 +78,7 @@ int aob_scan_unique(const unsigned char *buf, size_t len, unsigned base_va, cons
     return 1;
 }
 
+// Le um uint32 little-endian em va dentro de buf[0..len) baseado em base_va; devolve 0 se fora dos limites.
 unsigned aob_read_u32(const unsigned char *buf, size_t len, unsigned base_va, unsigned va) {
     if (!buf || len < 4 || va < base_va) return 0;
     size_t off = (size_t)(va - base_va);
@@ -83,6 +89,7 @@ unsigned aob_read_u32(const unsigned char *buf, size_t len, unsigned base_va, un
          | ((unsigned)buf[off + 3] << 24);
 }
 
+// Calcula o endereco de destino de uma instrucao CALL (0xE8) ou JMP (0xE9) rel32 em call_va.
 unsigned aob_read_rel32_target(const unsigned char *buf, size_t len, unsigned base_va, unsigned call_va) {
     if (!buf || len < 5 || call_va < base_va) return 0;
     size_t off = (size_t)(call_va - base_va);
@@ -94,6 +101,7 @@ unsigned aob_read_rel32_target(const unsigned char *buf, size_t len, unsigned ba
     return (unsigned)((long long)call_va + 5LL + (long long)rel);
 }
 
+// Lista todas as chamadas CALL rel32 dentro de .text que apontam para target_va (ate max_calls em out_calls).
 int aob_find_calls_to(const unsigned char *text, size_t text_len, unsigned text_va, unsigned target_va,
                       unsigned *out_calls, int max_calls) {
     if (!text || text_len < 5 || !target_va) return 0;
@@ -110,6 +118,7 @@ int aob_find_calls_to(const unsigned char *text, size_t text_len, unsigned text_
     return count;
 }
 
+// Procura um padrao unico em uma janela local [fn_va, fn_va + win_len) e extrai o uint32 em +imm_off.
 static unsigned win_scan_u32(const unsigned char *text, size_t text_len, unsigned text_va,
                               unsigned fn_va, size_t win_len, const char *pat, int imm_off, int *globals_ok) {
     if (!text || !fn_va || fn_va < text_va) return 0;
@@ -124,6 +133,7 @@ static unsigned win_scan_u32(const unsigned char *text, size_t text_len, unsigne
     return val;
 }
 
+// Procura um padrao unico em uma janela local [fn_va, fn_va + win_len) e resolve o CALL/JMP rel32 em +call_off.
 static unsigned win_scan_rel32(const unsigned char *text, size_t text_len, unsigned text_va,
                                 unsigned fn_va, size_t win_len, const char *pat, int call_off) {
     if (!text || !fn_va || fn_va < text_va) return 0;
@@ -136,6 +146,8 @@ static unsigned win_scan_rel32(const unsigned char *text, size_t text_len, unsig
     return aob_read_rel32_target(text + off, win_len, fn_va, call_va);
 }
 
+// Resolve as 29 ancoras de codigo e 47 globais na secao .text do executavel.
+// Devolve a quantidade de ancoras de codigo encontradas.
 int aob_resolve_anchors(const unsigned char *text, size_t text_len, unsigned text_va, AOB_ANCHORS *out) {
     if (!out) return 0;
     memset(out, 0, sizeof *out);
@@ -475,6 +487,7 @@ int aob_resolve_anchors(const unsigned char *text, size_t text_len, unsigned tex
     return out->matched;
 }
 
+// Traduz um endereco virtual da edicao BR (br_va) para o endereco resolvido via AoB (0 se ausente).
 unsigned aob_map_va(const AOB_ANCHORS *a, unsigned br_va) {
     if (!a) return 0;
     switch (br_va) {
@@ -587,12 +600,14 @@ unsigned aob_map_va(const AOB_ANCHORS *a, unsigned br_va) {
     }
 }
 
+// Verifica se todas as ancoras e globais de widescreen estao disponiveis.
 int aob_has_widescreen(const AOB_ANCHORS *a) {
     return a && a->set_screen && a->set_clip
         && a->g_scr_ed0 && a->g_scr_ec4 && a->g_scr_ef0 && a->g_scr_ef4 && a->g_scr_ec8
         && a->g_scr_c054 && a->g_scr_bf90 && a->g_scr_c050 && a->g_scr_bf8c && a->g_scr_9f64;
 }
 
+// Verifica se SetCut e os 16 globais de corte/neblina 64k estao disponiveis.
 int aob_has_draw64k(const AOB_ANCHORS *a) {
     return a && a->set_cut && a->g_setcut_a && a->g_setcut_b && a->g_cut_det
         && a->g_cut_f54 && a->g_cut_f60 && a->g_cut_f48 && a->g_cut_f44
@@ -600,33 +615,39 @@ int aob_has_draw64k(const AOB_ANCHORS *a) {
         && a->g_cut_f4c && a->g_cut_f28 && a->g_cut_f50 && a->g_cut_f10 && a->g_cut_f40;
 }
 
+// Verifica se o suporte a analogico 360 graus nativo foi resolvido.
 int aob_has_analog(const AOB_ANCHORS *a) {
     return a && a->pad_poll_call && a->pad_poll_fn && a->analog_dec_call && a->analog_dec_fn && a->g_pad_buf1;
 }
 
+// Verifica se a funcao de rumble, chamadas e globais foram resolvidos.
 int aob_has_rumble(const AOB_ANCHORS *a) {
     return a && a->rumble_fn && a->rumble_ncalls > 0
         && a->g_pad_ctx && a->g_pad_d7a && a->g_pad_788 && a->g_paused
         && a->g_rmb_reg && a->g_rmb_pat;
 }
 
+// Verifica se os ganchos da camera analogica no stick direito foram resolvidos.
 int aob_has_camera(const AOB_ANCHORS *a) {
     return a && a->cam_orbit_call && a->cam_orbit_fn && a->cam_update_call && a->cam_update_fn
         && a->g_pad_ctx && a->g_paused;
 }
 
+// Verifica se os dados necessarios para reconstrucao 3D em espaco de mundo foram resolvidos.
 int aob_has_worldspace(const AOB_ANCHORS *a) {
     return a && a->walk_fn && a->walk_ncalls > 0
         && a->g_cam_rot && a->g_cam_pos && a->g_geom_k
         && a->g_scr_ef0 && a->g_walk_clip && a->g_z_sent;
 }
 
+// Verifica se o limitador de quadros (pacer) e globais de estado foram resolvidos.
 int aob_has_pacer(const AOB_ANCHORS *a) {
     return a && a->pacer_call && a->pacer_fn
         && a->g_tick_cnt && a->g_qpc_tick && a->g_qpc_last
         && a->g_frame_skip && a->g_players && a->g_game_state;
 }
 
+// Verifica se a marcacao de vertices/malhas para interpolacao entre ticks esta disponivel.
 int aob_has_tags(const AOB_ANCHORS *a) {
     return aob_has_worldspace(a) && a->room_fn && a->room_ncalls > 0
         && a->mesh_a_fn && a->mesh_b_fn
@@ -635,11 +656,13 @@ int aob_has_tags(const AOB_ANCHORS *a) {
         && a->g_pool && a->g_pool_obj && a->g_pool_used;
 }
 
+// Verifica se os ganchos de culling dupla face para personagens foram resolvidos.
 int aob_has_double_sided(const AOB_ANCHORS *a) {
     return a && a->cull_quad_fn && a->cull_tri_fn
         && a->cull_quad_ncalls > 0 && a->cull_tri_ncalls > 0;
 }
 
+// Verifica se a chamada da sombra circular do PS1 foi resolvida.
 int aob_has_blob_shadow(const AOB_ANCHORS *a) {
     return a && a->blob_shadow_call != 0 && a->blob_shadow_fn != 0;
 }

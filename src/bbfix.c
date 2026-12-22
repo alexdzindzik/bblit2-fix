@@ -53,8 +53,10 @@
 #include "overlay.h"
 
 #ifndef FIX_VERSION
-#define FIX_VERSION "0.24.0"
+#define FIX_VERSION "0.24.1"
 #endif
+
+#define PATH_BUF 512
 
 // ---------------------------------------------------------------- versões do bblit2.exe
 // Todos os endereços do jogo no mod são os do executável brasileiro. Com o internacional (inglês e outros 5 idiomas,
@@ -73,8 +75,8 @@ static unsigned ga_map(unsigned a) {
 
 // ---------------------------------------------------------------- config / log
 static struct {
-    int enabled, log_gl, aspect, msaa, vsync, xinput, unlock_joy, a_enter, deadzone, cam_stick, swap_ab, language, game_res, background, borderless, monitor, debug, inv_stick, inv_trig, draw_dist, ssaa, mipmaps, aniso, actor_dist, auto_quality, lod_dist, force_gl, dump_tex, hd_tex, pad_prompts, menu_fill, hires_menu, menu_pad, menu_hd, center_menus, hud_hd, hud_shadow, hud_show_fps, fps, fps_jump, toon_outline, toon_width, toon_strength, toon_volume, toon_rim, toon_bounce, video_scene, keep_logs, hd_scene, stable_brightness, model_fix, analog_stick, analog_deadzone, analog_curve, rumble, terrain_max_lod, fov, cam_analog, cam_deadzone, cam_sens, cam_curve, cam_vert, cam_inv_y, force_aob, light_on, light_sun_azim, light_sun_elev, light_sun_str, light_shadows, light_sm_res, light_sm_radius, light_spec, light_fog, light_fog_start, light_fog_end, light_scenery_sh, light_emis, light_water, light_gold, double_sided_models, light_preset, light_hide_blob, light_gfog_start, light_gfog_end, light_gfog_density;
-} cfg = { 1, 1, 2, 4, 1, 1, 0, 1, 30, 1, 0, -1, 1, 1, 1, 0, 0, 1, 1, 400, 2, 1, 16, 200, 1, 400, 1, 0, 1, 2, 1, 1, 1, 1, 1, 1, 45, 0, 0, 500, 1, 2, 85, 60, 30, 40, 1, 30, 1, 1, 1, 1, 15, 135, 100, 1, 100, 1, 15, 110, 140, 1, 0, 0, 1, 225, 48, 70, 70, 2048, 1800, 30, 35, 2400, 16000, 0, 65, 60, 40, 1, 0, 1, 0, 0, 0 };
+    int enabled, log_gl, aspect, msaa, vsync, xinput, unlock_joy, a_enter, deadzone, cam_stick, swap_ab, language, game_res, background, borderless, monitor, debug, inv_stick, inv_trig, draw_dist, ssaa, mipmaps, aniso, actor_dist, auto_quality, lod_dist, force_gl, dump_tex, hd_tex, pad_prompts, menu_fill, hires_menu, menu_pad, menu_hd, center_menus, hud_hd, hud_shadow, hud_show_fps, fps, fps_jump, toon_outline, toon_width, toon_strength, toon_volume, toon_rim, toon_bounce, video_scene, keep_logs, hd_scene, stable_brightness, model_fix, analog_stick, analog_deadzone, analog_curve, rumble, terrain_max_lod, fov, cam_analog, cam_deadzone, cam_sens, cam_curve, cam_vert, cam_inv_y, experimental_aob, force_aob, light_on, light_sun_azim, light_sun_elev, light_sun_str, light_shadows, light_sm_res, light_sm_radius, light_spec, light_fog, light_fog_start, light_fog_end, light_scenery_sh, light_emis, light_water, light_gold, double_sided_models, light_preset, light_hide_blob, light_gfog_start, light_gfog_end, light_gfog_density;
+} cfg = { 1, 1, 2, 4, 1, 1, 0, 1, 30, 1, 0, -1, 1, 1, 1, 0, 0, 1, 1, 400, 2, 1, 16, 200, 1, 400, 1, 0, 1, 2, 1, 1, 1, 1, 1, 1, 45, 0, 0, 500, 1, 2, 85, 60, 30, 40, 1, 30, 1, 1, 1, 1, 15, 135, 100, 1, 100, 1, 15, 110, 140, 1, 0, 0, 0, 1, 225, 48, 70, 70, 2048, 1800, 30, 35, 2400, 16000, 0, 65, 60, 40, 1, 0, 1, 0, 0, 0 };
 static int g_scene_rec;   // [fix] scene_rec=1: diagnóstico das cenas (quadros e fala no log), só para testes
 static int g_scene_fade = 1;   // [video] scene_fade=1: cenas fecham e abrem em 1 s, como no PS1, e a fala termina
 // pós-processamento [postfx]: valores em %
@@ -115,7 +117,7 @@ static void logf_(const char *fmt, ...) {
 }
 
 static int ini_int(const char *sec, const char *key, int def) {
-    char path[MAX_PATH]; snprintf(path, sizeof path, "%s\\bblit2fix.ini", g_dir);
+    char path[PATH_BUF]; snprintf(path, sizeof path, "%s\\bblit2fix.ini", g_dir);
     return GetPrivateProfileIntA(sec, key, def, path);
 }
 
@@ -200,8 +202,9 @@ static void load_config(void) {
     cfg.borderless = ini_int("video", "borderless", 1) != 0;
     cfg.monitor   = ini_int("video", "monitor", 0);
     if (cfg.monitor < 0) cfg.monitor = 0; else if (cfg.monitor > 8) cfg.monitor = 8;
-    cfg.debug     = ini_int("fix", "debug", 0);
-    cfg.force_aob = ini_int("fix", "force_aob", 0) != 0;
+    cfg.debug            = ini_int("fix", "debug", 0);
+    cfg.experimental_aob = ini_int("fix", "experimental_aob", 0) != 0;
+    cfg.force_aob        = ini_int("fix", "force_aob", 0) != 0;
     g_scene_rec   = ini_int("fix", "scene_rec", 0);
     g_scene_fade  = ini_int("video", "scene_fade", 1);
     cfg.center_menus = ini_int("game", "center_menus", 1);
@@ -383,6 +386,7 @@ static void game_say(const char *tag, const char *fmt, const unsigned *args) {
 static void __cdecl game_dbg(const char *fmt, ...) { game_say("", fmt, (const unsigned *)(&fmt + 1)); }
 static int __cdecl game_err(const char *msg, ...) { game_say(" (erro)", msg, (const unsigned *)(&msg + 1)); return 1; }
 static void game_log_install(void) {
+    if (!GA(0x40ae00) || !GA(0x40aca0)) return;
     char j[5]; DWORD rel;
     j[0] = (char)0xE9; rel = (DWORD)(ULONG_PTR)game_dbg - (GA(0x40ae00) + 5); memcpy(j + 1, &rel, 4);
     patch_bytes(0x40ae00, "\xc3\x90\x90\x90\x90", 5, j);
@@ -437,26 +441,29 @@ static int check_host(void) {
         }
     }
     if (intl && !cfg.force_aob) { g_ga_code = addr_int_code; g_ga_ncode = ADDR_INT_CODE_N; g_ga_data = addr_int_data; g_ga_ndata = ADDR_INT_DATA_N; }
-    if ((!br && !intl) || cfg.force_aob) {
+    if (((!br && !intl) && cfg.experimental_aob) || cfg.force_aob) {
         g_ga_code = NULL; g_ga_ncode = 0; g_ga_data = NULL; g_ga_ndata = 0;
         if (g_text_va && g_text_end > g_text_va) {
             aob_resolve_anchors((const unsigned char *)(size_t)g_text_va,
                                 (size_t)(g_text_end - g_text_va), (unsigned)g_text_va, &g_aob);
         }
-        if (g_aob.matched >= 5) {
+        if (g_aob.matched >= 10 && aob_has_widescreen(&g_aob)) {
             g_host_aob = 1;
             logf_("exe: %s (%lu bytes, crc32 %08lx) -> modo AoB %s (%d/29 ancoras, %d/47 globais | ws=%d draw64k=%d analog=%d rumble=%d cam=%d world=%d pacer=%d tags=%d dbl=%d blob=%d)",
-                  exe, size, crc, cfg.force_aob ? "forcado" : "variante", g_aob.matched, g_aob.globals_ok,
+                  exe, size, crc, cfg.force_aob ? "forcado" : "experimental", g_aob.matched, g_aob.globals_ok,
                   aob_has_widescreen(&g_aob), aob_has_draw64k(&g_aob), aob_has_analog(&g_aob),
                   aob_has_rumble(&g_aob), aob_has_camera(&g_aob), aob_has_worldspace(&g_aob),
                   aob_has_pacer(&g_aob), aob_has_tags(&g_aob), aob_has_double_sided(&g_aob),
                   aob_has_blob_shadow(&g_aob));
             return 1;
         }
+        logf_("exe: %s (%lu bytes, crc32 %08lx) -> modo AoB %s insuficiente (%d/29 ancoras, ws=%d): mod desligado",
+              exe, size, crc, cfg.force_aob ? "forcado" : "experimental", g_aob.matched, aob_has_widescreen(&g_aob));
+        return 0;
     }
     logf_("exe: %s (%lu bytes, crc32 %08lx) -> %s", exe, size, crc,
           br ? "bblit2.exe PT-BR reconhecido" : intl ? "bblit2.exe internacional reconhecido (enderecos traduzidos)" :
-          "versao NAO suportada: mod desligado (so o proxy dinput fica ativo)");
+          "versao NAO suportada: mod desligado (so o proxy dinput fica ativo; para testar modo experimental, defina [fix] experimental_aob=1)");
     return br || intl;
 }
 
@@ -1730,7 +1737,7 @@ static void scene_rec_check(void) {
     BYTE st = *(volatile BYTE *)(size_t)GA(0x4d2902), id = *(volatile BYTE *)(size_t)GA(0x63bb7c);
     DWORD fin = *(volatile DWORD *)(size_t)(GA(0x5e5c00) + 0x7c);
     if (st != last_st || id != last_id || fin != last_fin) { last_st = st; last_id = id; last_fin = fin; scene_speech_log("mudou"); }
-    static LONG lvl = -2; static char dir[MAX_PATH]; static int n; static LARGE_INTEGER next, t0;
+    static LONG lvl = -2; static char dir[PATH_BUF]; static int n; static LARGE_INTEGER next, t0;
     LARGE_INTEGER now, qf; QueryPerformanceCounter(&now); QueryPerformanceFrequency(&qf);
     {   // tela preta (transições): 16x16 pixels do centro a cada 50 ms; anota quando começa e quanto durou
         static LONGLONG bnext, bstart; static int black = -1;
@@ -1766,7 +1773,7 @@ static void scene_rec_check(void) {
     int w = g_winw, h = g_winh, stride = (w * 3 + 3) & ~3;
     BYTE *px = frame_read(w, h, stride);
     if (!px) return;
-    char path[MAX_PATH]; snprintf(path, sizeof path, "%s\\%04d.bmp", dir, n);
+    char path[PATH_BUF + 32]; snprintf(path, sizeof path, "%s\\%04d.bmp", dir, n);
     bmp_small(px, w, h, stride, 640, 360, path);
     free(px);
     char why[48]; snprintf(why, sizeof why, "quadro %04d, %.2f s da cena", n, (double)(now.QuadPart - t0.QuadPart) / qf.QuadPart);
@@ -1900,7 +1907,7 @@ static void install_scene_fade(void) {
 // (depois do antisserrilhado e dos efeitos), antes da troca de buffers.
 static void shot_save(const char *suffix);
 static int g_shot_r;                 // debug com fps > 30: salvar também o próximo quadro extra (..._r.bmp)
-static char g_shot_base[MAX_PATH];   // nome da última captura do quadro do jogo, sem ".bmp"
+static char g_shot_base[PATH_BUF + 64];   // nome da última captura do quadro do jogo, sem ".bmp"
 static void shot_check(void) {
     scene_rec_check();
     static int prev;
@@ -1920,7 +1927,7 @@ static void shot_save(const char *suffix) {
     int w = g_winw, h = g_winh, stride = (w * 3 + 3) & ~3;
     BYTE *px = frame_read(w, h, stride);
     if (!px) return;
-    char dir[MAX_PATH], path[MAX_PATH];
+    char dir[PATH_BUF], path[PATH_BUF + 96];
     snprintf(dir, sizeof dir, "%s\\capturas", g_dir); CreateDirectoryA(dir, NULL);
     if (*suffix) snprintf(path, sizeof path, "%s%s.bmp", g_shot_base, suffix);
     else {
@@ -2567,7 +2574,7 @@ static int hd_has(unsigned long long h) { for (int i = 0; i < g_hd_n; i++) if (g
 static void hd_load_list(void) {
     if (!cfg.hd_tex) return;
     for (size_t i = 0; i < sizeof k_hd_builtin / sizeof *k_hd_builtin; i++) hd_add(k_hd_builtin[i]);
-    char path[MAX_PATH]; snprintf(path, sizeof path, "%s\\bblit2fix_hd.txt", g_dir);
+    char path[PATH_BUF]; snprintf(path, sizeof path, "%s\\bblit2fix_hd.txt", g_dir);
     FILE *f = fopen(path, "r");
     if (f) { char line[128]; while (fgets(line, sizeof line, f)) { if (line[0] == '#' || line[0] == ';') continue; unsigned long long h = strtoull(line, NULL, 16); hd_add(h); } fclose(f); }
     logf_("texturas HD: %d na lista", g_hd_n);
@@ -2591,7 +2598,7 @@ static void tex_dump(unsigned long long h, int w, int hh, GLenum f, GLenum ty, G
     for (int i = 0; i < g_dumped_n; i++) if (g_dumped[i] == h) return;
     if (g_dumped_n == g_dumped_cap) { int nc = g_dumped_cap ? g_dumped_cap * 2 : 512; unsigned long long *n = realloc(g_dumped, nc * sizeof *n); if (!n) return; g_dumped = n; g_dumped_cap = nc; }
     g_dumped[g_dumped_n++] = h;
-    if (!g_dump) { char path[MAX_PATH]; snprintf(path, sizeof path, "%s\\texdump.bin", g_dir); g_dump = fopen(path, "ab"); if (!g_dump) return; }
+    if (!g_dump) { char path[PATH_BUF]; snprintf(path, sizeof path, "%s\\texdump.bin", g_dir); g_dump = fopen(path, "ab"); if (!g_dump) return; }
     GLint name = 0; glGetIntegerv(GL_TEXTURE_BINDING_2D, &name);
     DWORD hdr[8] = { 0x31584554 /* TEX1 */, (DWORD)w, (DWORD)hh, f, ty, (DWORD)ifmt, (DWORD)h, (DWORD)(h >> 32) };
     fwrite(hdr, 4, 8, g_dump); fwrite(rgba, 4, (size_t)w * hh, g_dump); fflush(g_dump);
@@ -2701,7 +2708,7 @@ static int medal_load(unsigned long long hs, GLuint sil) {
     if (slot < 0) return 0;
     static unsigned char bad[GLN_MEDAL_N];
     MEDAL *e = &g_medal[slot]; e->sil = 0;
-    char p[MAX_PATH], txt[96] = ""; size_t n = 0; float m[4];
+    char p[PATH_BUF], txt[96] = ""; size_t n = 0; float m[4];
     snprintf(p, sizeof p, "%s\\hd\\hud\\medalhao\\m_%016llx.txt", g_dir, hs);
     unsigned char *b = file_read(p, &n);
     if (b) { memcpy(txt, b, n < sizeof txt - 1 ? n : sizeof txt - 1); free(b); }
@@ -2743,7 +2750,7 @@ static int power_load(unsigned long long hs) {
     if (slot < 0) return 0;
     static unsigned char bad[2];
     POWER *p = &g_power[slot]; p->ok = 0;
-    char path[MAX_PATH], txt[64] = ""; size_t n = 0; int W = 0, H = 0;
+    char path[PATH_BUF], txt[64] = ""; size_t n = 0; int W = 0, H = 0;
     snprintf(path, sizeof path, "%s\\hd\\hud\\medalhao\\p_%016llx.txt", g_dir, hs);
     unsigned char *b = file_read(path, &n);
     if (b) { memcpy(txt, b, n < sizeof txt - 1 ? n : sizeof txt - 1); free(b); }
@@ -2766,7 +2773,7 @@ static void power_fill_seen(unsigned long long hs, GLuint name) {
     if (slot < 0) return;
     static unsigned char bad[2];
     POWER *p = &g_power[slot]; p->fill_ok = 0;
-    char path[MAX_PATH]; int W = 0, H = 0;
+    char path[PATH_BUF]; int W = 0, H = 0;
     snprintf(path, sizeof path, "%s\\hd\\hud\\medalhao\\q_%016llx.bmp", g_dir, hs);
     uint32_t *px = power_read_bmp(path, &W, &H);
     if (!px) { if (!bad[slot]++) logf_("HUD novo: %s faltando (sem moldura do poder; a barra do poder fica como antes)", path); return; }
@@ -2799,7 +2806,7 @@ static unsigned char *file_read(const char *path, size_t *n) {
 static void hud_export(const char *sub, unsigned long long hs, int w, int h, const DWORD *rgba, unsigned char *fl) {
     if (*fl & HP_EXPORTED) return;
     *fl |= HP_EXPORTED;
-    char d[MAX_PATH], p[MAX_PATH];
+    char d[PATH_BUF], p[PATH_BUF + 32];
     snprintf(d, sizeof d, "%s\\hd\\%s", g_dir, sub); CreateDirectoryA(d, NULL);
     snprintf(d, sizeof d, "%s\\hd\\%s\\fonte", g_dir, sub); CreateDirectoryA(d, NULL);
     snprintf(p, sizeof p, "%s\\%016llx.txt", d, hs);
@@ -2838,7 +2845,7 @@ static DWORD *hud_pack_read(const char *p, int w, int h, unsigned char *fl) {
 }
 // med: pode vir de hd\hud\medalhao; se de lá não servir, tenta hd\hud
 static DWORD *hud_pack_load(unsigned long long hs, int w, int h, unsigned char *fl, int med) {
-    char p[MAX_PATH]; DWORD *px = NULL;
+    char p[PATH_BUF]; DWORD *px = NULL;
     g_hudp_med = 0;
     if (med) {                                      // HUD novo: a moldura e a barra em 6 partes ficam numa pasta própria
         snprintf(p, sizeof p, "%s\\hd\\hud\\medalhao\\%016llx.bmp", g_dir, hs);
@@ -2853,7 +2860,7 @@ static DWORD *hud_pack_load(unsigned long long hs, int w, int h, unsigned char *
 static void cena_load_index(void) {
     g_cena_on = cfg.hd_scene != 0;
     if (!cfg.hd_scene) return;
-    char pat[MAX_PATH]; snprintf(pat, sizeof pat, "%s\\hd\\cena\\*.bmp", g_dir);
+    char pat[PATH_BUF]; snprintf(pat, sizeof pat, "%s\\hd\\cena\\*.bmp", g_dir);
     WIN32_FIND_DATAA fd; HANDLE fh = FindFirstFileA(pat, &fd);
     if (fh == INVALID_HANDLE_VALUE) { logf_("cenario: sem texturas em hd\\cena"); return; }
     do {
@@ -2862,7 +2869,7 @@ static void cena_load_index(void) {
     } while (FindNextFileA(fh, &fd));
     FindClose(fh);
     cena_idx_sort(&g_cena_idx);
-    char p[MAX_PATH]; snprintf(p, sizeof p, "%s\\hd\\cena\\cores.txt", g_dir);
+    char p[PATH_BUF]; snprintf(p, sizeof p, "%s\\hd\\cena\\cores.txt", g_dir);
     size_t n = 0; unsigned char *b = file_read(p, &n), *t = b ? realloc(b, n + 1) : NULL;
     if (t) { t[n] = 0; cena_cores_parse(&g_cena_cores, (const char *)t); free(t); } else free(b);
     logf_("cenario: %d texturas em hd\\cena, %d com as cores conferidas (cores.txt)", g_cena_idx.n, g_cena_cores.n);
@@ -2870,7 +2877,7 @@ static void cena_load_index(void) {
 // B6: o BMP 4x ou 8x pronto para enviar (borda espalhada) e a escala em *k, ou NULL (ausente, inválido ou fora do
 // tamanho: fica a original; o log avisa uma vez por assinatura)
 static DWORD *cena_read(unsigned long long sig, int w, int h, int *k) {
-    char p[MAX_PATH]; snprintf(p, sizeof p, "%s\\hd\\cena\\%016llx.bmp", g_dir, sig);
+    char p[PATH_BUF]; snprintf(p, sizeof p, "%s\\hd\\cena\\%016llx.bmp", g_dir, sig);
     size_t n = 0; unsigned char *b = file_read(p, &n);
     int W = 0, H = 0; DWORD *px = NULL;
     *k = 0;
@@ -2993,7 +3000,7 @@ static int hd_replace(GLenum t, GLint ifmt, int w, int h, const DWORD *rgba, uns
         unsigned char *fl = hudp_flags(hs);
         hud_export("letras", hs, w, h, rgba, fl);
         {
-            char p[MAX_PATH]; snprintf(p, sizeof p, "%s\\hd\\letras\\%016llx.bmp", g_dir, hs);
+            char p[PATH_BUF]; snprintf(p, sizeof p, "%s\\hd\\letras\\%016llx.bmp", g_dir, hs);
             DWORD *nv = hud_pack_read(p, w, h, fl);
             if (nv) {
                 tex_dilate(nv, W, H);
@@ -3048,7 +3055,7 @@ static GLuint tr_emis_load(int slot) {
     g_tr_emis_tried[slot] = 1;
     unsigned long long hs = light_tr_emis_hash(slot);
     if (!hs) return 0;
-    char p[MAX_PATH];
+    char p[PATH_BUF];
     snprintf(p, sizeof p, "%s\\hd\\cena\\%016llx_e.bmp", g_dir, hs);
     size_t n = 0;
     unsigned char *b = file_read(p, &n);
@@ -3393,7 +3400,9 @@ static void fill_crop(void) {
     for (int i = 1; i < sh_n; i++) { if (sh_v[i].x < sh_v[a].x) a = i; if (sh_v[i].x > sh_v[b].x) b = i; }
     float wa = sh_v[a].tc[3] != 0 ? sh_v[a].tc[3] : 1, wb = sh_v[b].tc[3] != 0 ? sh_v[b].tc[3] : 1;
     float x0 = sh_v[a].x, x1 = sh_v[b].x, s0 = sh_v[a].tc[0] / wa, s1 = sh_v[b].tc[0] / wb;
-    float sx = *(volatile float *)GA(0x639ef0), full = sx > 0.1f && sx < 100 ? 79 * sx : 0;
+    DWORD sxa = GA(0x639ef0);
+    if (!sxa) return;
+    float sx = *(volatile float *)sxa, full = sx > 0.1f && sx < 100 ? 79 * sx : 0;
     int right = (x0 + x1) / 2 > g_ortho_cx;
     for (int i = 0; i < sh_n; i++) {
         float w = sh_v[i].tc[3] != 0 ? sh_v[i].tc[3] : 1;
@@ -3542,7 +3551,7 @@ static int mn_load(void) {
     g_mn_tex = -1;
     static const char *nm[2] = { "fita", "cenoura" };
     for (int i = 0; i < 2; i++) {
-        char p[MAX_PATH]; size_t n = 0; int W = 0, H = 0; uint32_t *px = NULL;
+        char p[PATH_BUF]; size_t n = 0; int W = 0, H = 0; uint32_t *px = NULL;
         snprintf(p, sizeof p, "%s\\hd\\menu\\%s.bmp", g_dir, nm[i]);
         unsigned char *b = file_read(p, &n);
         if (b && bmp32_parse(b, n, &W, &H, NULL) && W >= 16 && H >= 16 && !(W & (W - 1)) && !(H & (H - 1)) && (px = malloc((size_t)W * H * 4)))
@@ -3886,9 +3895,10 @@ static void pair_prepare(void) {
     ip_map_clear(&g_map_a); ip_map_clear(&g_map_bad);
     for (int i = 0; i < na; i++) ok &= ip_map_put(&g_map_a, A[i].k0, A[i].k1, i);
     if (!ok) { g_pair_ok = 0; return; }                  // mais pontos que o mapa: sem interpolação neste tick
-    double K = *(volatile float *)GA(0x639eb4);
+    DWORD ka = GA(0x639eb4), sa = GA(0x639ebc);
+    double K = ka ? *(volatile float *)ka : 1.0;
     if (!(K > 0)) K = 1;
-    float sent = -*(volatile float *)GA(0x639ebc);           // z que o cenário grava para ponto atrás da câmera
+    float sent = sa ? -*(volatile float *)sa : 0.0f;           // z que o cenário grava para ponto atrás da câmera
     for (int i = 0; i < nb; i++) {
         g_ip_a[i] = g_ip_tc[i] = g_ip_col[i] = -1; g_ip_why[i] = IP_W_OK;
         if (B[i].op == GR_VERTEX) g_ip_st.vtx++;
@@ -5523,7 +5533,9 @@ static void present_extra(void) {
     g_where = "jogo";
 }
 static int split_screen(void) {                      // tela dividida: o jogo desenha cada jogador com a própria câmera
-    int on = *(volatile BYTE *)GA(0x4d2bd4) > 1;           // jogadores desenhados por quadro (0x40144b)
+    DWORD pa = GA(0x4d2bd4);
+    if (!pa) return 0;
+    int on = *(volatile BYTE *)pa > 1;           // jogadores desenhados por quadro (0x40144b)
     static int last = -1;
     if (on != last) { if (last >= 0 || on) logf_("fps: tela dividida %s", on ? "ligada: quadros extras sem interpolar" : "desligada: interpolacao de volta"); last = on; }
     return on;
@@ -5681,7 +5693,8 @@ static void tag_sprite(DWORD site, DWORD before, DWORD after, DWORD piece) {
     DWORD n = after - before, oc = tag_occ(site), node = piece;
     int by_node = site == TAG_SITE_NODE && piece >= 0x10000;
     g_tag_cur_cls = TOON_CLS_SPRITE;
-    g_tag_cur_pow = by_node ? (unsigned char)hud_power_slot_of(piece, *(volatile DWORD *)GA(0x4d6150), *(volatile DWORD *)GA(0x4d6154)) : 0;
+    DWORD p0 = GA(0x4d6150), p1 = GA(0x4d6154);
+    g_tag_cur_pow = (by_node && p0 && p1) ? (unsigned char)hud_power_slot_of(piece, *(volatile DWORD *)p0, *(volatile DWORD *)p1) : 0;
     if (g_tag_cur_pow && cfg.debug) { static int nl; if (nl < 2) { nl++; logf_("barra do poder: peca %08lx e a do personagem %d", piece, g_tag_cur_pow - 1); } }
     for (DWORD i = 0; i < n; i++) {
         unsigned k0, k1;
@@ -6169,7 +6182,7 @@ static double want_k(void) {
 static int g_lilita;
 static HDC vdc(void);
 static void menu_font_init(void) {
-    char p[MAX_PATH]; snprintf(p, sizeof p, "%s\\hd\\letras\\LilitaOne-Regular.ttf", g_dir);
+    char p[PATH_BUF]; snprintf(p, sizeof p, "%s\\hd\\letras\\LilitaOne-Regular.ttf", g_dir);
     if (GetFileAttributesA(p) == INVALID_FILE_ATTRIBUTES) return;
     g_lilita = AddFontResourceExA(p, FR_PRIVATE, 0) > 0;
     logf_("menus: fonte %s %s", p, g_lilita ? "carregada (texto do menu principal e da Configuracao)" : "nao carregou");
@@ -6824,7 +6837,7 @@ static void mimg_add(HBITMAP r, const char *name) {
     BITMAP bm; if (!GetObjectA(r, sizeof bm, &bm) || bm.bmWidth <= 0 || bm.bmHeight <= 0 || bm.bmWidth > 4096 || bm.bmHeight > 4096) return;
     int w = bm.bmWidth, h = bm.bmHeight, isbg = w == 640 && h == 480;
     const char *bn = name; for (const char *q = name; *q; q++) if (*q == '\\' || *q == '/') bn = q + 1;
-    char p1[MAX_PATH], p4[MAX_PATH];
+    char p1[PATH_BUF * 2], p4[PATH_BUF * 2];
     snprintf(p1, sizeof p1, "%s\\hd\\1x\\%s", g_dir, bn); snprintf(p4, sizeof p4, "%s\\hd\\%s", g_dir, bn);
     int has1 = cfg.menu_hd && GetFileAttributesA(p1) != INVALID_FILE_ATTRIBUTES, has4 = cfg.menu_hd && GetFileAttributesA(p4) != INVALID_FILE_ATTRIBUTES;
     if (!isbg && !has1 && !has4) return;
@@ -7253,7 +7266,7 @@ static BYTE sc_to_vk(DWORD sc) {
 }
 
 static void load_keymap(void) {
-    char path[MAX_PATH]; snprintf(path, sizeof path, "%s\\config.pc", g_dir);
+    char path[PATH_BUF]; snprintf(path, sizeof path, "%s\\config.pc", g_dir);
     FILE *f = fopen(path, "rb");
     if (!f) { logf_("config.pc nao encontrado, usando teclas padrao"); return; }
     DWORD sc[K_COUNT];
@@ -7599,7 +7612,7 @@ static int g_m16_cur;                                   // pacote da tela atual 
 static HDC g_m16_dc; static HBITMAP g_m16_bm; static HGDIOBJ g_m16_old; static unsigned char *g_m16_bits; static int g_m16_bw, g_m16_bh;
 static struct { BYTE *it; int x, y, w, h; } g_m16_map[M16_ITEMS]; static int g_m16_hover = -1;
 static int m16_read(const M16_PACK *P, const char *name, unsigned char **buf, long *size) {
-    char p[MAX_PATH]; snprintf(p, sizeof p, "%s\\hd\\%s\\%s", g_dir, P->dir, name);
+    char p[PATH_BUF]; snprintf(p, sizeof p, "%s\\hd\\%s\\%s", g_dir, P->dir, name);
     FILE *f = fopen(p, "rb"); if (!f) return 0;
     fseek(f, 0, SEEK_END); long n = ftell(f); fseek(f, 0, SEEK_SET);
     unsigned char *b = n > 0 ? malloc((size_t)n + 1) : NULL;
@@ -7782,7 +7795,7 @@ static L16_ROWSET g_l16_rows;
 static struct { BYTE *it; int x, y, w, h; } g_l16_btn[L16_BUTTONS], g_l16_arr[2], g_l16_lst;
 static int g_l16_hover = -1, g_l16_sup_on, g_l16_top, g_l16_count, g_l16_vis, g_l16_sel = -1, g_l16_hrow = -1, g_l16_harr = -1;
 static int l16_read(const char *name, unsigned char **buf, long *size) {
-    char p[MAX_PATH]; snprintf(p, sizeof p, "%s\\hd\\carregar16x9\\%s", g_dir, name);
+    char p[PATH_BUF]; snprintf(p, sizeof p, "%s\\hd\\carregar16x9\\%s", g_dir, name);
     FILE *f = fopen(p, "rb"); if (!f) return 0;
     fseek(f, 0, SEEK_END); long n = ftell(f); fseek(f, 0, SEEK_SET);
     unsigned char *b = n > 0 ? malloc((size_t)n + 1) : NULL;
@@ -8062,7 +8075,7 @@ static struct { BYTE *it; int x, y, w, h; } g_s16_bar[2], g_s16_minus[2], g_s16_
 static float g_s16_vol[2];
 static int g_s16_hbar = -1, g_s16_hminus = -1, g_s16_hplus = -1, g_s16_hback, g_s16_lit = -1;
 static int s16_read(const char *name, unsigned char **buf, long *size) {
-    char p[MAX_PATH]; snprintf(p, sizeof p, "%s\\hd\\som16x9\\%s", g_dir, name);
+    char p[PATH_BUF]; snprintf(p, sizeof p, "%s\\hd\\som16x9\\%s", g_dir, name);
     FILE *f = fopen(p, "rb"); if (!f) return 0;
     fseek(f, 0, SEEK_END); long n = ftell(f); fseek(f, 0, SEEK_SET);
     unsigned char *b = n > 0 ? malloc((size_t)n + 1) : NULL;
@@ -8251,7 +8264,7 @@ static int g_v16_vis[V16_GAME_RES], g_v16_chk[V16_GAME_RES + V16_OPTS], g_v16_ho
 static float g_v16_val;
 static BYTE g_v16_virt[0x120];                          // item do controle para a linha do monitor (não é do jogo)
 static int v16_read(const char *name, unsigned char **buf, long *size) {
-    char p[MAX_PATH]; snprintf(p, sizeof p, "%s\\hd\\video16x9\\%s", g_dir, name);
+    char p[PATH_BUF]; snprintf(p, sizeof p, "%s\\hd\\video16x9\\%s", g_dir, name);
     FILE *f = fopen(p, "rb"); if (!f) return 0;
     fseek(f, 0, SEEK_END); long n = ftell(f); fseek(f, 0, SEEK_SET);
     unsigned char *b = n > 0 ? malloc((size_t)n + 1) : NULL;
@@ -8541,7 +8554,7 @@ static int g_c16_n, g_c16_menu, g_c16_hover = -1;       // item do jogo sob o po
 static int g_c16_mouse = -1;                            // item sob o mouse pelo desenho (c16_map)
 static C16_SCREEN g_c16s; static C16_KEYS g_c16k;
 static int c16_read(const char *name, unsigned char **buf, long *size) {
-    char p[MAX_PATH]; snprintf(p, sizeof p, "%s\\hd\\controles16x9\\%s", g_dir, name);
+    char p[PATH_BUF]; snprintf(p, sizeof p, "%s\\hd\\controles16x9\\%s", g_dir, name);
     FILE *f = fopen(p, "rb"); if (!f) return 0;
     fseek(f, 0, SEEK_END); long n = ftell(f); fseek(f, 0, SEEK_SET);
     unsigned char *b = n > 0 ? malloc((size_t)n + 1) : NULL;
@@ -9001,7 +9014,7 @@ static DWORD WINAPI heartbeat(LPVOID p) {
     // depois da abertura, vigia a sessão toda: jogo parado (nenhum quadro novo) anota onde a thread principal está,
     // e a cada 2 minutos anota a memória (o jogo é de 32 bits, sem LAA: 2 GB de endereços)
     long last = g_frames; int stalled = 0, reports = 0, node_peak = 0, node_logged = -1, node_total = 0; LONG node_level = 0;
-    for (unsigned tick = 1; th; tick++) {
+    if (th) for (unsigned tick = 1; ; tick++) {
         Sleep(1000);
         long f = g_frames;
         if (f > 0 && f == last) stalled++; else { stalled = 0; last = f; }
@@ -9082,7 +9095,7 @@ static int detect_language(int reg) {
         return l;
     }
     // sem CD: procura falas copiadas para a pasta do jogo
-    char pat[MAX_PATH]; snprintf(pat, sizeof pat, "%s\\..\\SPEECH\\*", g_dir);
+    char pat[PATH_BUF]; snprintf(pat, sizeof pat, "%s\\..\\SPEECH\\*", g_dir);
     if ((n = speech_dirs(pat, a)) > 0) return lang_pick(a, n, reg);
     return -1;
 }
@@ -9134,6 +9147,7 @@ typedef void (__cdecl *PFN_LoadCfg)(void);
 static PFN_LoadCfg r_LoadCfg;
 static void apply_config_mem(void) {
     BYTE *c = (BYTE *)GA(0x639f80);
+    if (!c) return;
     if (*(DWORD *)c != 0x14) { logf_("config.pc: versao %lu inesperada, nada alterado", *(DWORD *)c); return; }
     int *renderer = (int *)(c + 0x04);             // 2 = OpenGL padrão do sistema (4/5 = a última tentativa falhou; 0 e 1 = os
                                                    // outros drivers OpenGL da lista do jogo, 3dfx e SGI por software: o exe não tem Direct3D)
@@ -9205,7 +9219,7 @@ static void native_res(void) {
     static const BYTE e[] = { 0x56, 0x6a, 0x00, 0x6a, 0x00 };
     r_LoadCfg = (PFN_LoadCfg)detour(0x415e10, e, sizeof e, (void *)h_LoadCfg, "config.pc");
     if (r_LoadCfg || cfg.game_res != 1) return;
-    char path[MAX_PATH]; snprintf(path, sizeof path, "%s\\config.pc", g_dir);
+    char path[PATH_BUF]; snprintf(path, sizeof path, "%s\\config.pc", g_dir);
     FILE *f = fopen(path, "r+b");
     if (!f) return;
     unsigned short cur[2];
@@ -9327,7 +9341,6 @@ static void __cdecl h_SetScreen(int w, int h, int bw, int bh) {
     }
 }
 static void patch_dword(DWORD va, DWORD expect, DWORD val, const char *name);
-static void *detour(DWORD va, const BYTE *expect, int n, void *hook, const char *name);
 static void install_widescreen(void) {
     if (!g_host_aob || aob_has_widescreen(&g_aob)) {
         static const BYTE expect[] = { 0x8b, 0x4c, 0x24, 0x04, 0x8b, 0x44, 0x24, 0x0c };
@@ -9775,13 +9788,13 @@ static void install_pad_prompts(void) {
 // I largo (menus da Opção 1): com as letras novas, o pacote pode trazer o I 1 texel mais largo (hd\letras\i_largo.txt
 // diz quanto o avanço sobe); a tabela da fonte do jogo (um byte por caractere) ganha isso no I, i, Í e í
 static int wide_i_has(unsigned long long h) {          // o I está na lista HD e o .bmp dele está no pacote
-    char p[MAX_PATH]; snprintf(p, sizeof p, "%s\\hd\\letras\\%016llx.bmp", g_dir, h);
+    char p[PATH_BUF]; snprintf(p, sizeof p, "%s\\hd\\letras\\%016llx.bmp", g_dir, h);
     return hd_has(h) && GetFileAttributesA(p) != INVALID_FILE_ATTRIBUTES;
 }
 static void install_wide_i(void) {
     if (!glyph_wide_i_ready(cfg.hd_tex, cfg.hud_hd, g_hud_dir, wide_i_has(0xc5363aa3dd02343aULL), wide_i_has(0xf7eeee695f2cadd8ULL)))
         return;
-    char p[MAX_PATH]; snprintf(p, sizeof p, "%s\\hd\\letras\\i_largo.txt", g_dir);
+    char p[PATH_BUF]; snprintf(p, sizeof p, "%s\\hd\\letras\\i_largo.txt", g_dir);
     FILE *f = fopen(p, "rb");
     if (!f) return;
     char b[16] = { 0 };
@@ -9995,7 +10008,7 @@ static void ov_push_cfg(const OV_VALUES *v) {
 }
 
 static void ov_save_ini(const OV_VALUES *v, DWORD now) {
-    char path[MAX_PATH];
+    char path[PATH_BUF];
     snprintf(path, sizeof path, "%s\\bblit2fix.ini", g_dir);
     int n = 0, saved = 0, ok = 1;
     const OV_ITEM *all = ov_all_items(&n);
@@ -10574,13 +10587,13 @@ static int log_keep(const char *lp, char *kept, size_t kn) {
     if (cfg.keep_logs <= 0 || !GetFileAttributesExA(lp, GetFileExInfoStandard, &a) || (!a.nFileSizeLow && !a.nFileSizeHigh)) return 0;
     FILETIME lt; SYSTEMTIME t;
     if (!FileTimeToLocalFileTime(&a.ftLastWriteTime, &lt) || !FileTimeToSystemTime(&lt, &t)) return 0;
-    char dir[MAX_PATH], dst[MAX_PATH];
+    char dir[PATH_BUF], dst[PATH_BUF + 64];
     snprintf(dir, sizeof dir, "%s\\logs", g_dir); CreateDirectoryA(dir, NULL);
     lk_name(kept, kn, t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond);
     snprintf(dst, sizeof dst, "%s\\%s", dir, kept);
     if (!MoveFileExA(lp, dst, MOVEFILE_REPLACE_EXISTING | MOVEFILE_COPY_ALLOWED)) return 0;
     static char nm[512][32]; static const char *pn[512]; static int old[512]; int n = 0;
-    char pat[MAX_PATH]; snprintf(pat, sizeof pat, "%s\\bblit2fix_*.log", dir);
+    char pat[PATH_BUF + 32]; snprintf(pat, sizeof pat, "%s\\bblit2fix_*.log", dir);
     WIN32_FIND_DATAA f; HANDLE h = FindFirstFileA(pat, &f);
     if (h != INVALID_HANDLE_VALUE) {
         do if (n < 512 && strlen(f.cFileName) < sizeof nm[0]) { strcpy(nm[n], f.cFileName); pn[n] = nm[n]; n++; } while (FindNextFileA(h, &f));
@@ -10595,7 +10608,7 @@ static void init(HMODULE self) {
     char *s = strrchr(g_dir, '\\'); if (s) *s = 0;
     InitializeCriticalSection(&g_lock);
     load_config();
-    char lp[MAX_PATH]; snprintf(lp, sizeof lp, "%s\\bblit2fix.log", g_dir);
+    char lp[PATH_BUF]; snprintf(lp, sizeof lp, "%s\\bblit2fix.log", g_dir);
     char kept[40]; int moved = log_keep(lp, kept, sizeof kept);
     g_log = fopen(lp, "w");
     logf_("BBLIT2 Fix %s", FIX_VERSION);
@@ -10677,7 +10690,7 @@ static void init(HMODULE self) {
     install_analog_pad();
     hd_load_list();
     cena_load_index();
-    {   char d[MAX_PATH]; snprintf(d, sizeof d, "%s\\hd", g_dir); DWORD at = GetFileAttributesA(d);
+    {   char d[PATH_BUF]; snprintf(d, sizeof d, "%s\\hd", g_dir); DWORD at = GetFileAttributesA(d);
         g_hud_dir = at != INVALID_FILE_ATTRIBUTES && (at & FILE_ATTRIBUTE_DIRECTORY);
         if (cfg.hud_hd && g_hud_dir) logf_("HUD HD: pasta hd encontrada (texturas do HUD exportadas para hd\\hud\\fonte)"); }
     menu_font_init();
