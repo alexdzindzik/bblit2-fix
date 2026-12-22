@@ -50,10 +50,11 @@
 #include "aob.h"
 #include "worldspace.h"
 #include "lighting.h"
+#include "pbr.h"
 #include "overlay.h"
 
 #ifndef FIX_VERSION
-#define FIX_VERSION "0.24.1"
+#define FIX_VERSION "0.25.0"
 #endif
 
 #define PATH_BUF 512
@@ -75,8 +76,8 @@ static unsigned ga_map(unsigned a) {
 
 // ---------------------------------------------------------------- config / log
 static struct {
-    int enabled, log_gl, aspect, msaa, vsync, xinput, unlock_joy, a_enter, deadzone, cam_stick, swap_ab, language, game_res, background, borderless, monitor, debug, inv_stick, inv_trig, draw_dist, ssaa, mipmaps, aniso, actor_dist, auto_quality, lod_dist, force_gl, dump_tex, hd_tex, pad_prompts, menu_fill, hires_menu, menu_pad, menu_hd, center_menus, hud_hd, hud_shadow, hud_show_fps, fps, fps_jump, toon_outline, toon_width, toon_strength, toon_volume, toon_rim, toon_bounce, video_scene, keep_logs, hd_scene, stable_brightness, model_fix, analog_stick, analog_deadzone, analog_curve, rumble, terrain_max_lod, fov, cam_analog, cam_deadzone, cam_sens, cam_curve, cam_vert, cam_inv_y, experimental_aob, force_aob, light_on, light_sun_azim, light_sun_elev, light_sun_str, light_shadows, light_sm_res, light_sm_radius, light_spec, light_fog, light_fog_start, light_fog_end, light_scenery_sh, light_emis, light_water, light_gold, double_sided_models, light_preset, light_hide_blob, light_gfog_start, light_gfog_end, light_gfog_density;
-} cfg = { 1, 1, 2, 4, 1, 1, 0, 1, 30, 1, 0, -1, 1, 1, 1, 0, 0, 1, 1, 400, 2, 1, 16, 200, 1, 400, 1, 0, 1, 2, 1, 1, 1, 1, 1, 1, 45, 0, 0, 500, 1, 2, 85, 60, 30, 40, 1, 30, 1, 1, 1, 1, 15, 135, 100, 1, 100, 1, 15, 110, 140, 1, 0, 0, 0, 1, 225, 48, 70, 70, 2048, 1800, 30, 35, 2400, 16000, 0, 65, 60, 40, 1, 0, 1, 0, 0, 0 };
+    int enabled, log_gl, aspect, msaa, vsync, xinput, unlock_joy, a_enter, deadzone, cam_stick, swap_ab, language, game_res, background, borderless, monitor, debug, inv_stick, inv_trig, draw_dist, ssaa, mipmaps, aniso, actor_dist, auto_quality, lod_dist, force_gl, dump_tex, hd_tex, pad_prompts, menu_fill, hires_menu, menu_pad, menu_hd, center_menus, hud_hd, hud_shadow, hud_show_fps, fps, fps_jump, toon_outline, toon_width, toon_strength, toon_volume, toon_rim, toon_bounce, video_scene, keep_logs, hd_scene, stable_brightness, model_fix, analog_stick, analog_deadzone, analog_curve, rumble, terrain_max_lod, fov, cam_analog, cam_deadzone, cam_sens, cam_curve, cam_vert, cam_inv_y, experimental_aob, force_aob, light_on, light_sun_azim, light_sun_elev, light_sun_str, light_shadows, light_sm_res, light_sm_radius, light_spec, light_fog, light_fog_start, light_fog_end, light_scenery_sh, light_emis, light_water, light_gold, double_sided_models, light_preset, light_hide_blob, light_gfog_start, light_gfog_end, light_gfog_density, pbr_on, pbr_norm_str, pbr_rough_scale, pbr_ao_str, pbr_sky_hd, pbr_water_ssr;
+} cfg = { 1, 1, 2, 4, 1, 1, 0, 1, 30, 1, 0, -1, 1, 1, 1, 0, 0, 1, 1, 400, 2, 1, 16, 200, 1, 400, 1, 0, 1, 2, 1, 1, 1, 1, 1, 1, 45, 0, 0, 500, 1, 2, 85, 60, 30, 40, 1, 30, 1, 1, 1, 1, 15, 135, 100, 1, 100, 1, 15, 110, 140, 1, 0, 0, 0, 1, 225, 48, 70, 70, 2048, 1800, 30, 35, 2400, 16000, 0, 65, 60, 40, 1, 0, 1, 0, 0, 0, 1, 75, 100, 55, 100, 75 };
 static int g_scene_rec;   // [fix] scene_rec=1: diagnóstico das cenas (quadros e fala no log), só para testes
 static int g_scene_fade = 1;   // [video] scene_fade=1: cenas fecham e abrem em 1 s, como no PS1, e a fala termina
 // pós-processamento [postfx]: valores em %
@@ -180,6 +181,17 @@ static void load_config(void) {
     if (cfg.light_gfog_end < 0) cfg.light_gfog_end = 0;
     cfg.light_gfog_density = ini_int("lighting", "gothic_fog_density", 0);
     if (cfg.light_gfog_density < 0) cfg.light_gfog_density = 0; else if (cfg.light_gfog_density > 100) cfg.light_gfog_density = 100;
+    cfg.pbr_on          = ini_int("pbr", "enabled", 1) != 0;
+    cfg.pbr_norm_str    = ini_int("pbr", "normal_strength", 75);
+    if (cfg.pbr_norm_str < 0) cfg.pbr_norm_str = 0; else if (cfg.pbr_norm_str > 150) cfg.pbr_norm_str = 150;
+    cfg.pbr_rough_scale = ini_int("pbr", "roughness_scale", 100);
+    if (cfg.pbr_rough_scale < 50) cfg.pbr_rough_scale = 50; else if (cfg.pbr_rough_scale > 200) cfg.pbr_rough_scale = 200;
+    cfg.pbr_ao_str      = ini_int("pbr", "ao_strength", 55);
+    if (cfg.pbr_ao_str < 0) cfg.pbr_ao_str = 0; else if (cfg.pbr_ao_str > 100) cfg.pbr_ao_str = 100;
+    cfg.pbr_sky_hd      = ini_int("pbr", "skybox_hd", 100);
+    if (cfg.pbr_sky_hd < 0) cfg.pbr_sky_hd = 0; else if (cfg.pbr_sky_hd > 100) cfg.pbr_sky_hd = 100;
+    cfg.pbr_water_ssr   = ini_int("pbr", "water_ssr", 75);
+    if (cfg.pbr_water_ssr < 0) cfg.pbr_water_ssr = 0; else if (cfg.pbr_water_ssr > 100) cfg.pbr_water_ssr = 100;
     cfg.model_fix = ini_int("video", "model_matrix_fix", 1);
     cfg.double_sided_models = ini_int("video", "double_sided_models", 1) != 0;
     cfg.xinput    = ini_int("pad", "xinput", 1);
@@ -1164,6 +1176,7 @@ static GLuint make_fbo(int w, int h, int samples, int depth, GLuint *rb) {
 #define GL_LINK_STATUS_     0x8B82
 #define GL_TEXTURE0_        0x84C0
 #define GL_CLAMP_TO_EDGE_   0x812F
+#define GL_COLOR_ATTACHMENT1_EXT_ 0x8CE1
 typedef GLuint (APIENTRY *PFN_CrSh)(GLenum);
 typedef void (APIENTRY *PFN_ShSrc)(GLuint, GLsizei, const char *const *, const GLint *);
 typedef void (APIENTRY *PFN_Obj)(GLuint);
@@ -1180,11 +1193,13 @@ typedef void (APIENTRY *PFN_U4f)(GLint, GLfloat, GLfloat, GLfloat, GLfloat);
 typedef void (APIENTRY *PFN_UMat4)(GLint, GLsizei, GLboolean, const GLfloat *);
 typedef void (APIENTRY *PFN_ActTex)(GLenum);
 typedef void (APIENTRY *PFN_FBTex)(GLenum, GLenum, GLenum, GLuint, GLint);
+typedef void (APIENTRY *PFN_DrawBuffers)(GLsizei, const GLenum *);
 static PFN_CrSh y_CreateShader; static PFN_ShSrc y_ShaderSource; static PFN_Obj y_CompileShader, y_LinkProgram, y_UseProgram;
 static PFN_GetObjiv y_GetShaderiv, y_GetProgramiv; static PFN_GetLog y_GetShaderInfoLog, y_GetProgramInfoLog;
 static PFN_CrProg y_CreateProgram; static PFN_Attach y_AttachShader; static PFN_GetUni y_GetUniformLocation;
 static PFN_U1i y_Uniform1i; static PFN_U1f y_Uniform1f; static PFN_U2f y_Uniform2f; static PFN_U3f y_Uniform3f; static PFN_U4f y_Uniform4f; static PFN_UMat4 y_UniformMatrix4fv;
 static PFN_ActTex y_ActiveTexture; static PFN_FBTex y_FramebufferTexture2D;
+static PFN_DrawBuffers y_DrawBuffers;
 
 enum { FX_FULL, FX_HALF, FX_B1, FX_B2, FX_N };    // texturas: interna, tela, bloom A, bloom B
 static GLuint g_fx_fb[FX_N], g_fx_tex[FX_N];
@@ -1268,6 +1283,7 @@ static int fx_load(void) {
     L(y_GetProgramInfoLog, "glGetProgramInfoLog"); L(y_UseProgram, "glUseProgram"); L(y_GetUniformLocation, "glGetUniformLocation");
     L(y_Uniform1i, "glUniform1i"); L(y_Uniform1f, "glUniform1f"); L(y_Uniform2f, "glUniform2f"); L(y_Uniform3f, "glUniform3f"); L(y_Uniform4f, "glUniform4f"); L(y_UniformMatrix4fv, "glUniformMatrix4fv");
     L(y_ActiveTexture, "glActiveTexture"); L(y_FramebufferTexture2D, "glFramebufferTexture2D");
+    L(y_DrawBuffers, "glDrawBuffers");
     #undef L
     ok = y_CreateShader && y_ShaderSource && y_CompileShader && y_GetShaderiv && y_GetShaderInfoLog && y_CreateProgram &&
          y_AttachShader && y_LinkProgram && y_GetProgramiv && y_GetProgramInfoLog && y_UseProgram && y_GetUniformLocation &&
@@ -3038,6 +3054,100 @@ static unsigned char g_tr_emis_tried[LIGHT_TR_EMIS_COUNT];
 static void tr_emis_mark(GLuint name, int slot) {
     if (name < sizeof g_tr_emis_by_name) g_tr_emis_by_name[name] = slot >= 0 && slot < LIGHT_TR_EMIS_COUNT ? (unsigned char)(slot + 1) : 0;
 }
+// 0.25 (Projeto 1): índice e cache sob demanda de mapas PBR (<hash>_n.bmp e <hash>_r.bmp) em hd\cena.
+#define PBR_MAX_SLOTS 1024
+typedef struct {
+    unsigned long long sig;
+    unsigned char mask;   // PBR_BIT_N | PBR_BIT_R
+    unsigned char tried;  // bits já tentados no disco
+    GLuint ntex, rtex;
+} PBR_SLOT;
+static PBR_IDX g_pbr_idx;
+static PBR_SLOT g_pbr_slots[PBR_MAX_SLOTS];
+static int g_pbr_nslots;
+static unsigned short g_pbr_by_name[8192]; // slot + 1 (0 = sem PBR)
+static void pbr_mark(GLuint name, int slot) {
+    if (name < 8192) g_pbr_by_name[name] = (slot >= 0 && slot < PBR_MAX_SLOTS) ? (unsigned short)(slot + 1) : 0;
+}
+static void pbr_load_index(void) {
+    if (!cfg.pbr_on || !cfg.hd_scene) return;
+    char pat[PATH_BUF];
+    snprintf(pat, sizeof pat, "%s\\hd\\cena\\*_*.bmp", g_dir);
+    WIN32_FIND_DATAA fd;
+    HANDLE fh = FindFirstFileA(pat, &fd);
+    if (fh == INVALID_HANDLE_VALUE) return;
+    do {
+        unsigned long long sg;
+        int kind;
+        if (!(fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) && pbr_sig_from_name(fd.cFileName, &sg, &kind)) {
+            pbr_idx_add(&g_pbr_idx, sg, (unsigned char)(kind == PBR_MAP_NORM ? PBR_BIT_N : PBR_BIT_R));
+        }
+    } while (FindNextFileA(fh, &fd));
+    FindClose(fh);
+    pbr_idx_sort(&g_pbr_idx);
+    if (g_pbr_idx.n > 0) logf_("pbr: %d texturas com mapas _n/_r em hd\\cena", g_pbr_idx.n);
+}
+static void pbr_reset(int del_tex) {
+    if (del_tex) {
+        for (int i = 0; i < g_pbr_nslots; i++) {
+            if (g_pbr_slots[i].ntex) glDeleteTextures(1, &g_pbr_slots[i].ntex);
+            if (g_pbr_slots[i].rtex) glDeleteTextures(1, &g_pbr_slots[i].rtex);
+        }
+    }
+    memset(g_pbr_slots, 0, sizeof g_pbr_slots);
+    g_pbr_nslots = 0;
+    if (!del_tex) memset(g_pbr_by_name, 0, sizeof g_pbr_by_name);
+}
+static int pbr_find_or_add_slot(unsigned long long sig, unsigned char mask) {
+    for (int i = 0; i < g_pbr_nslots; i++) {
+        if (g_pbr_slots[i].sig == sig) { g_pbr_slots[i].mask |= mask; return i; }
+    }
+    if (g_pbr_nslots >= PBR_MAX_SLOTS) return -1;
+    int idx = g_pbr_nslots++;
+    memset(&g_pbr_slots[idx], 0, sizeof g_pbr_slots[idx]);
+    g_pbr_slots[idx].sig = sig;
+    g_pbr_slots[idx].mask = mask;
+    return idx;
+}
+static void pbr_note_tex(GLuint name, unsigned long long hs, int w, int h, const DWORD *rgba) {
+    if (!cfg.pbr_on || !cfg.hd_scene || g_pbr_idx.n <= 0 || name >= 8192) return;
+    if (hud_kind(hs) != HUD_NONE || hd_has(hs)) return;
+    unsigned char mask = pbr_idx_mask(&g_pbr_idx, hs);
+    if (!mask) return;
+    if (!cena_cores_ok(&g_cena_cores, hs, rgba_hash((const uint32_t *)rgba, (size_t)w * h))) return;
+    int slot = pbr_find_or_add_slot(hs, mask);
+    if (slot >= 0) pbr_mark(name, slot);
+}
+static void pbr_slot_ensure(int slot) {
+    if (slot < 0 || slot >= g_pbr_nslots) return;
+    PBR_SLOT *s = &g_pbr_slots[slot];
+    for (int pass = 0; pass < 2; pass++) {
+        unsigned char bit = pass == 0 ? PBR_BIT_N : PBR_BIT_R;
+        if (!(s->mask & bit) || (s->tried & bit)) continue;
+        s->tried |= bit;
+        char p[PATH_BUF];
+        snprintf(p, sizeof p, "%s\\hd\\cena\\%016llx_%c.bmp", g_dir, s->sig, pass == 0 ? 'n' : 'r');
+        size_t n = 0;
+        unsigned char *b = file_read(p, &n);
+        int W = 0, H = 0;
+        uint32_t *px = NULL;
+        if (b && bmp32_parse(b, n, &W, &H, NULL) && W >= 16 && H >= 16 && !(W & (W - 1)) && !(H & (H - 1)) && (px = malloc((size_t)W * H * 4)))
+            bmp32_parse(b, n, &W, &H, px);
+        free(b);
+        if (!px) continue;
+        GLuint tex = GLN_PBR_TEX_BASE + (GLuint)(slot * 2 + pass);
+        tex_upload_mip(tex, px, W, H);
+        free(px);
+        GLint prev = 0; glGetIntegerv(GL_TEXTURE_BINDING_2D, &prev);
+        glBindTexture(GL_TEXTURE_2D, tex);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_REPEAT);
+        glBindTexture(GL_TEXTURE_2D, (GLuint)prev);
+        if (pass == 0) s->ntex = tex; else s->rtex = tex;
+        static int nl;
+        if (nl++ < 8) logf_("pbr: mapa %016llx_%c (%dx%d)", s->sig, pass == 0 ? 'n' : 'r', W, H);
+    }
+}
 static void tr_emis_reset(int del_tex) {
     if (del_tex) {
         for (int i = 0; i < LIGHT_TR_EMIS_COUNT; i++) {
@@ -3085,7 +3195,7 @@ static int tex_upload_hd(GLenum t, GLint ifmt, GLsizei w, GLsizei h, GLenum f, G
     if (g_hd_names_n || g_swap_n || g_cena_tab.n || tex_hooks_on()) {
         glGetIntegerv(GL_TEXTURE_BINDING_2D, &name);
         g_dbg_name = name;
-        hd_mark((GLuint)name, 0); swap_forget((GLuint)name); cena_tab_drop(&g_cena_tab, (GLuint)name); hud_mark_tex((GLuint)name, HUD_NONE); tr_emis_mark((GLuint)name, -1); sh_forget((GLuint)name); medal_forget((GLuint)name); power_forget((GLuint)name);
+        hd_mark((GLuint)name, 0); swap_forget((GLuint)name); cena_tab_drop(&g_cena_tab, (GLuint)name); hud_mark_tex((GLuint)name, HUD_NONE); tr_emis_mark((GLuint)name, -1); pbr_mark((GLuint)name, -1); sh_forget((GLuint)name); medal_forget((GLuint)name); power_forget((GLuint)name);
     }
     if (!px || w <= 0 || h <= 0 || w > 1024 || h > 1024) return 0;
     if (!tex_hooks_on()) return 0;
@@ -3103,6 +3213,7 @@ static int tex_upload_hd(GLenum t, GLint ifmt, GLsizei w, GLsizei h, GLenum f, G
             if (g_tr_emis_tex[eslot]) tr_emis_mark((GLuint)name, eslot);
         }
         if (cfg.dump_tex) tex_dump(hs, w, h, f, ty, ifmt, rgba);
+        pbr_note_tex((GLuint)name, hs, w, h, rgba);
         done = hd_replace(t, ifmt, w, h, rgba, hs, (GLuint)name);
     }
     free(rgba); free(tmp);
@@ -3162,7 +3273,8 @@ static int tex_sub_hd(GLenum t, GLint x, GLint y, GLsizei w, GLsizei h, GLenum f
             if (cfg.dump_tex) tex_dump(hs, w, h, f, ty, 0, rgba);
             GLint ifmt = 0; glGetTexLevelParameteriv(t, 0, GL_TEXTURE_INTERNAL_FORMAT, &ifmt);
             if (ifmt < 5) ifmt = GL_RGBA;           // 1-4 = componentes; usa o formato genérico
-            hd_mark((GLuint)name, 0); swap_forget((GLuint)name); cena_tab_drop(&g_cena_tab, (GLuint)name); hud_mark_tex((GLuint)name, hud_kind(hs)); sh_forget((GLuint)name); medal_forget((GLuint)name); power_forget((GLuint)name);
+            hd_mark((GLuint)name, 0); swap_forget((GLuint)name); cena_tab_drop(&g_cena_tab, (GLuint)name); hud_mark_tex((GLuint)name, hud_kind(hs)); pbr_mark((GLuint)name, -1); sh_forget((GLuint)name); medal_forget((GLuint)name); power_forget((GLuint)name);
+            pbr_note_tex((GLuint)name, hs, w, h, rgba);
             ok = hd_replace(t, ifmt, w, h, rgba, hs, (GLuint)name);
             if (!ok && is_hd) {                     // conteúdo comum numa textura que estava em HD: volta ao 1x
                 r_TexImage2D(t, 0, ifmt, w, h, 0, f, ty, px);
@@ -4280,7 +4392,80 @@ static GLuint toon_program(const char *vs, const char *fs, const char *name) {
     return p;
 }
 static GLuint g_light_smfb, g_light_cpyfb, g_light_sm_prog, g_light_scn_prog, g_light_win_prog;
+static GLuint g_pbr_fb, g_pbr_prog;
+static int g_pbr_ok, g_pbr_w, g_pbr_h;
+static int g_sky_loaded_era = -1, g_sky_has_tex;
+static GLuint g_sky_tex;
+static void pbr_sky_ensure(int era) {
+    if (era < 0 || era >= LIGHT_ERA_COUNT) era = 0;
+    if (g_sky_loaded_era == era) return;
+    g_sky_loaded_era = era;
+    g_sky_has_tex = 0;
+    static const char *const k_sky_names[LIGHT_ERA_COUNT] = {
+        "granwich.bmp", "asteca.bmp", NULL, "viking.bmp", "arabe.bmp", "transilvania.bmp"
+    };
+    if (!k_sky_names[era]) return;
+    char p[PATH_BUF];
+    snprintf(p, sizeof p, "%s\\hd\\sky\\%s", g_dir, k_sky_names[era]);
+    size_t n = 0;
+    unsigned char *b = file_read(p, &n);
+    if (!b) return;
+    int W = 0, H = 0;
+    uint32_t *px = NULL;
+    if (bmp32_parse(b, n, &W, &H, NULL) && W >= 64 && H >= 32 && (px = malloc((size_t)W * H * 4)))
+        bmp32_parse(b, n, &W, &H, px);
+    free(b);
+    if (!px) return;
+    GLuint tex = GLN_PBR_GBUF_BASE + 3u;
+    GLint prev = 0; glGetIntegerv(GL_TEXTURE_BINDING_2D, &prev);
+    glBindTexture(GL_TEXTURE_2D, tex);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, W, H, 0, GL_RGBA, GL_UNSIGNED_BYTE, px);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE_);
+    glBindTexture(GL_TEXTURE_2D, (GLuint)prev);
+    free(px);
+    g_sky_tex = tex;
+    g_sky_has_tex = 1;
+    logf_("pbr: skybox customizado carregado: hd\\sky\\%s (%dx%d)", k_sky_names[era], W, H);
+}
 static int g_light_sm_res, g_light_cpy_ok;
+static const char *pbr_vs_gbuf =
+    "#version 110\n"
+    "varying vec3 v_N, v_T, v_B, v_tc;\n"
+    "void main() {\n"
+    "  v_N = normalize(gl_Normal);\n"
+    "  v_T = normalize(gl_Color.rgb * 2.0 - 1.0);\n"
+    "  float hand = gl_Color.a > 0.5 ? 1.0 : -1.0;\n"
+    "  v_B = normalize(cross(v_N, v_T)) * hand;\n"
+    "  v_tc = gl_MultiTexCoord0.xyw;\n"
+    "  gl_Position = ftransform();\n"
+    "}\n";
+static const char *pbr_fs_gbuf =
+    "#version 110\n"
+    "uniform sampler2D ntex, rtex, dtex;\n"
+    "uniform vec2 inv_sz;\n"
+    "uniform vec3 sdir;\n"
+    "uniform float has_n, has_r, cut, nstr;\n"
+    "varying vec3 v_N, v_T, v_B, v_tc;\n"
+    "void main() {\n"
+    "  vec2 suv = gl_FragCoord.xy * inv_sz;\n"
+    "  if (gl_FragCoord.z > texture2D(dtex, suv).r + 45.0 / 65536.0) discard;\n"
+    "  vec3 Nf = normalize(v_N);\n"
+    "  vec3 Nw = Nf;\n"
+    "  float n_alpha = 0.0;\n"
+    "  if (has_n > 0.5) {\n"
+    "    vec3 tn = texture2DProj(ntex, v_tc).rgb * 2.0 - 1.0;\n"
+    "    tn.xy *= nstr;\n"
+    "    Nw = normalize(v_T * tn.x + v_B * tn.y + Nf * max(tn.z, 0.05));\n"
+    "    float rd = smoothstep(-0.15, 0.80, dot(Nw, sdir)) - smoothstep(-0.15, 0.80, dot(Nf, sdir));\n"
+    "    n_alpha = clamp(0.5 + rd * 0.70, 0.02, 0.98);\n"
+    "  }\n"
+    "  vec4 mr = has_r > 0.5 ? texture2DProj(rtex, v_tc) : vec4(0.82, 0.0, 1.0, 0.0);\n"
+    "  gl_FragData[0] = vec4(Nw * 0.5 + 0.5, n_alpha);\n"
+    "  gl_FragData[1] = vec4(mr.rgb, has_r > 0.5 ? 1.0 : 0.0);\n"
+    "}\n";
 static const char *light_vs_win =
     "#version 110\n"
     "varying vec3 tc;\n"
@@ -4331,11 +4516,15 @@ static const char *light_fs_shadow =
 static const char *light_fs_scene =
     "#version 110\n"
     "uniform sampler2D htex; uniform sampler2D dtex; uniform sampler2D mtex; uniform sampler2D stex; uniform sampler2D smtex;\n"
+    "uniform sampler2D pbr_ntex; uniform sampler2D pbr_mtex;\n"
+    "uniform sampler2D sky_tex;\n"
     "uniform vec4 box, orr; uniform vec3 kscale, sdir, udir, sun_col, sh_col_u, fog_col_u;\n"
     "uniform vec2 px; uniform float ss, zfar, texel_w, sm_res;\n"
     "uniform float sun_str, sh_str, spec_str, fog_str, fog_start, fog_end, usescene, hud, dbg, obj_recv, u_time;\n"
     "uniform vec3 cam_pos, cam_r0, cam_r1, cam_r2, gfog_col;\n"
-    "uniform vec4 fx2, gfog_p, pt_pos[8], pt_col[8];\n"
+    "uniform vec3 sky_zen, sky_hor, sky_clit, sky_csh;\n"
+    "uniform vec4 fx2, gfog_p, pbr_p, sky_p, pt_pos[8], pt_col[8];\n"
+    "uniform float pbr_ssr;\n"
     "uniform mat4 lmat;\n"
     "varying vec2 uv;\n"
     "vec3 viewp(vec2 u, float d) {\n"
@@ -4376,6 +4565,58 @@ static const char *light_fs_scene =
     "float sm_tap(vec2 suv, mat2 rot, float rad, vec2 o, float refz) {\n"
     "  return texture2D(smtex, suv + (rot * o) * rad).r >= refz ? 1.0 : 0.0;\n"
     "}\n"
+    "float sky_hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123); }\n"
+    "float sky_noise(vec2 p) {\n"
+    "  vec2 i = floor(p), f = fract(p);\n"
+    "  f = f * f * (3.0 - 2.0 * f);\n"
+    "  return mix(mix(sky_hash(i), sky_hash(i + vec2(1.0, 0.0)), f.x),\n"
+    "             mix(sky_hash(i + vec2(0.0, 1.0)), sky_hash(i + vec2(1.0, 1.0)), f.x), f.y);\n"
+    "}\n"
+    "float sky_fbm(vec2 p) {\n"
+    "  float v = 0.0, a = 0.5;\n"
+    "  for (int i = 0; i < 4; i++) { v += a * sky_noise(p); p = p * 2.06 + vec2(17.1, 31.7); a *= 0.5; }\n"
+    "  return v;\n"
+    "}\n"
+    "vec3 eval_sky(vec3 rw) {\n"
+    "  float uy = clamp(-rw.y, -1.0, 1.0);\n"
+    "  if (sky_p.y > 0.5) {\n"
+    "    float su = atan(rw.z, rw.x) * 0.15915494 + 0.5;\n"
+    "    float sv = 0.5 + asin(uy) * 0.31830988;\n"
+    "    return texture2D(sky_tex, vec2(su, sv)).rgb;\n"
+    "  }\n"
+    "  vec3 col = mix(sky_hor, sky_zen, pow(clamp(uy, 0.0, 1.0), 0.58));\n"
+    "  if (uy < 0.0) col = mix(sky_hor, sky_hor * 0.68, clamp(-uy * 2.2, 0.0, 1.0));\n"
+    "  vec3 sun_w = normalize(sdir.x * cam_r0 + sdir.y * cam_r1 + sdir.z * cam_r2);\n"
+    "  float sd = max(dot(rw, sun_w), 0.0);\n"
+    "  float c_mask = 0.0;\n"
+    "  if (uy > 0.01) {\n"
+    "    vec2 cp = rw.xz / (uy + 0.22) * 1.15 + vec2(u_time * 0.008, u_time * 0.003);\n"
+    "    float n0 = sky_fbm(cp);\n"
+    "    float thr = mix(0.68, 0.42, sky_p.w);\n"
+    "    c_mask = smoothstep(thr, thr + 0.14, n0) * smoothstep(0.01, 0.22, uy);\n"
+    "    float n1 = sky_fbm(cp + sun_w.xz * 0.12);\n"
+    "    float lit = clamp(0.62 + (n0 - n1) * 2.8, 0.0, 1.0);\n"
+    "    vec3 cc = mix(sky_csh, sky_clit, lit);\n"
+    "    cc += vec3(1.0, 0.96, 0.86) * (pow(sd, 8.0) * 0.22 * (1.0 - sky_p.z));\n"
+    "    col = mix(col, cc, c_mask * 0.92);\n"
+    "  }\n"
+    "  if (sky_p.z < 0.5) {\n"
+    "    col += vec3(1.0, 0.94, 0.78) * (pow(sd, 28.0) * 0.28 + pow(sd, 240.0) * 0.55) * (1.0 - c_mask * 0.7);\n"
+    "  } else {\n"
+    "    vec3 moon_d = normalize(vec3(sun_w.x, min(sun_w.y, -0.35), sun_w.z));\n"
+    "    float md = max(dot(rw, moon_d), 0.0);\n"
+    "    col += vec3(0.76, 0.84, 1.0) * (pow(md, 20.0) * 0.18);\n"
+    "    if (uy > 0.12 && c_mask < 0.4) {\n"
+    "      vec2 sp = floor((rw.xz / (uy + 0.15)) * 90.0);\n"
+    "      float sh = sky_hash(sp);\n"
+    "      if (sh > 0.992) {\n"
+    "        float tw = 0.65 + 0.35 * sin(u_time * 2.4 + sh * 400.0);\n"
+    "        col += vec3(0.85, 0.90, 1.0) * tw * (1.0 - c_mask * 2.0) * 0.85;\n"
+    "      }\n"
+    "    }\n"
+    "  }\n"
+    "  return clamp(col, 0.0, 1.0);\n"
+    "}\n"
     "void main() {\n"
     "  vec4 orig4 = texture2D(htex, uv);\n"
     "  if (uv.x < box.x || uv.y < box.y || uv.x >= box.z || uv.y >= box.w) { gl_FragColor = vec4(orig4.rgb, 1.0); return; }\n"
@@ -4385,7 +4626,26 @@ static const char *light_fs_scene =
     "    if (hud < 0.5) gl_FragDepth = 0.0;\n"
     "    return;\n"
     "  }\n"
+    "  if (dbg > 3.5 && dbg < 4.5) {\n"
+    "    vec4 pnd = texture2D(pbr_ntex, uv);\n"
+    "    gl_FragColor = vec4(pnd.a > 0.01 ? pnd.rgb : vec3(0.0), 1.0);\n"
+    "    if (hud < 0.5) gl_FragDepth = 0.0; return;\n"
+    "  }\n"
+    "  if (dbg > 4.5) {\n"
+    "    vec4 pmd = texture2D(pbr_mtex, uv);\n"
+    "    gl_FragColor = vec4(pmd.a > 0.5 ? pmd.rgb : vec3(0.0), 1.0);\n"
+    "    if (hud < 0.5) gl_FragDepth = 0.0; return;\n"
+    "  }\n"
     "  float dz = texture2D(dtex, uv).r;\n"
+    "  if (dz >= 0.9999 && sky_p.x > 0.001) {\n"
+    "    float sky_gate = smoothstep(0.015, 0.08, max(orig4.r, max(orig4.g, orig4.b)));\n"
+    "    vec3 rd_v = normalize(viewp(uv, 1.0));\n"
+    "    vec3 rd_w = normalize(rd_v.x * cam_r0 + rd_v.y * cam_r1 + rd_v.z * cam_r2);\n"
+    "    vec3 sc = mix(orig4.rgb, eval_sky(rd_w), sky_p.x * sky_gate);\n"
+    "    if (hud > 0.5) sc = mix(sc, orig4.rgb, sqrt(clamp(orig4.a, 0.0, 1.0)));\n"
+    "    gl_FragColor = vec4(sc, 1.0);\n"
+    "    return;\n"
+    "  }\n"
     "  if (dz >= 0.9999 || dz * zfar <= 30.0) { gl_FragColor = vec4(orig4.rgb, 1.0); return; }\n"
     "  if (hud < 0.5 && usescene > 0.5 && texture2D(stex, uv).r < dz - 30.0 / 65536.0) discard;\n"
     "  vec3 P = viewp(uv, dz);\n"
@@ -4470,13 +4730,46 @@ static const char *light_fs_scene =
     "  float emis = smoothstep(0.65, 0.95, luma) * smoothstep(0.15, 0.45, sat);\n"
     "  f = mix(f, max(f, vec3(1.0)), emis);\n"
     "  vec3 shaded = clamp(orig4.rgb * f, 0.0, 1.0);\n"
+    "  vec3 pbr_Np = normalize(udir);\n"
+    "  float pbr_has_n = 0.0;\n"
+    "  if (pbr_p.x > 0.5 && m < 0.5) {\n"
+    "    vec4 pbn = texture2D(pbr_ntex, uv);\n"
+    "    vec4 pbm = texture2D(pbr_mtex, uv);\n"
+    "    if (pbn.a > 0.01) {\n"
+    "      pbr_has_n = 1.0;\n"
+    "      pbr_Np = normalize(pbn.rgb * 2.0 - 1.0);\n"
+    "      float rd = (pbn.a - 0.5) / 0.70;\n"
+    "      float rf = clamp(1.0 + rd * 0.44 * sun_str * (0.35 + 0.65 * sm_vis), 0.72, 1.26);\n"
+    "      f *= rf;\n"
+    "      shaded = clamp(orig4.rgb * f, 0.0, 1.0);\n"
+    "    }\n"
+    "    if (pbm.a > 0.5) {\n"
+    "      float ao_f = mix(1.0, 0.52 + 0.48 * pbm.b, pbr_p.w);\n"
+    "      f *= ao_f;\n"
+    "      shaded = clamp(orig4.rgb * f, 0.0, 1.0);\n"
+    "      float r_eff = clamp(pbm.r * pbr_p.z, 0.10, 1.0);\n"
+    "      float m_eff = clamp(pbm.g, 0.0, 1.0);\n"
+    "      float gloss = clamp(1.0 - r_eff, 0.0, 1.0);\n"
+    "      float shin = 12.0 + gloss * gloss * 110.0;\n"
+    "      float samp = gloss * gloss * (0.04 + 0.55 * gloss + 0.65 * m_eff) * sm_vis;\n"
+    "      vec3 Vp = normalize(-P), Hp = normalize(sdir + Vp);\n"
+    "      float pspec = pow(max(dot(pbr_Np, Hp), 0.0), shin) * samp;\n"
+    "      vec3 scol = mix(sun_col, orig4.rgb * sun_col, m_eff);\n"
+    "      shaded = clamp(shaded + scol * pspec * (1.0 - shaded * 0.55), 0.0, 1.0);\n"
+    "    }\n"
+    "    if (pbr_has_n > 0.5 && sky_p.x > 0.001) {\n"
+    "      float hemi = clamp(dot(pbr_Np, udir) * 0.5 + 0.5, 0.0, 1.0);\n"
+    "      vec3 ibl_tint = mix(vec3(0.95, 0.93, 0.88), mix(vec3(1.0), mix(sky_hor, sky_zen, 0.45) * 1.18, 0.35), hemi);\n"
+    "      shaded = clamp(shaded * mix(vec3(1.0), ibl_tint, 0.28 * pbr_p.y * (1.0 - emis)), 0.0, 1.0);\n"
+    "    }\n"
+    "  }\n"
     "  if (m < 0.5 && fx2.y > 0.001) {\n"
     "    float w_rb = orig4.b - orig4.r;\n"
     "    float w_gb = orig4.b - orig4.g;\n"
     "    float w_sat = w_rb / max(orig4.b, 0.001);\n"
     "    float w_chr = smoothstep(0.22, 0.34, w_rb)\n"
     "                * smoothstep(0.16, 0.28, w_gb)\n"
-    "                * smoothstep(0.42, 0.58, w_sat)\n"
+    "                * smoothstep(0.32, 0.46, w_sat)\n"
     "                * smoothstep(0.42, 0.60, orig4.b);\n"
     "    if (w_chr > 0.01) {\n"
     "      vec2 step_px = px * max(1.0, ss);\n"
@@ -4495,7 +4788,46 @@ static const char *light_fs_scene =
     "        vec3 wn_v = normalize(vec3(dot(cam_r0, wn_w), dot(cam_r1, wn_w), dot(cam_r2, wn_w)));\n"
     "        vec3 V = normalize(-P);\n"
     "        float fres = pow(1.0 - clamp(dot(V, udir), 0.0, 1.0), 2.5);\n"
-    "        shaded = mix(shaded, mix(shaded, vec3(0.68, 0.84, 1.00), 0.42), wmask * (0.18 + 0.82 * fres));\n"
+    "        vec3 R_v = normalize(reflect(-V, mix(udir, wn_v, 0.42)));\n"
+    "        vec3 R_w = normalize(R_v.x * cam_r0 + R_v.y * cam_r1 + R_v.z * cam_r2);\n"
+    "        vec3 refl = sky_p.x > 0.001 ? eval_sky(R_w) : mix(shaded, vec3(0.68, 0.84, 1.00), 0.42);\n"
+    "        if (pbr_ssr > 0.001) {\n"
+    "          float s_prev = 0.0, s_dist = 24.0, s_hit = 0.0;\n"
+    "          vec3 s_col = refl;\n"
+    "          for (int si = 0; si < 14; si++) {\n"
+    "            float qD;\n"
+    "            vec2 quv = proj_uv(P + R_v * s_dist, qD);\n"
+    "            if (qD <= 2.0 || quv.x < box.x || quv.y < box.y || quv.x >= box.z || quv.y >= box.w) break;\n"
+    "            float sd = texture2D(dtex, quv).r * zfar;\n"
+    "            if (sd < zfar * 0.998 && qD > sd + 6.0 && qD < sd + max(90.0, s_dist * 0.50)) {\n"
+    "              float lo = s_prev, hi = s_dist;\n"
+    "              for (int bi = 0; bi < 2; bi++) {\n"
+    "                float mid = 0.5 * (lo + hi);\n"
+    "                float mD;\n"
+    "                vec2 muv = proj_uv(P + R_v * mid, mD);\n"
+    "                float msd = texture2D(dtex, muv).r * zfar;\n"
+    "                if (mD > msd + 4.0) hi = mid; else lo = mid;\n"
+    "              }\n"
+    "              float rD;\n"
+    "              vec2 ruv = proj_uv(P + R_v * hi, rD);\n"
+    "              vec4 sc_s = texture2D(htex, ruv);\n"
+    "              if (hud < 0.5 || sc_s.a < 0.15) {\n"
+    "                float ef = min(min(ruv.x - box.x, box.z - ruv.x), min(ruv.y - box.y, box.w - ruv.y));\n"
+    "                s_hit = clamp(ef / 0.06, 0.0, 1.0);\n"
+    "                s_col = sc_s.rgb;\n"
+    "                break;\n"
+    "              }\n"
+    "            }\n"
+    "            s_prev = s_dist;\n"
+    "            s_dist *= 1.40;\n"
+    "          }\n"
+    "          refl = mix(refl, s_col, s_hit * pbr_ssr);\n"
+    "        }\n"
+    "        shaded = mix(shaded, refl, wmask * (0.28 + 0.64 * fres));\n"
+    "        float cw1 = abs(sin(W.x * 0.055 + u_time * 1.1 + W.z * 0.031));\n"
+    "        float cw2 = abs(sin(W.z * 0.061 - u_time * 0.9 - W.x * 0.027));\n"
+    "        float caustic = pow(clamp(1.0 - min(cw1, cw2), 0.0, 1.0), 4.0);\n"
+    "        shaded += vec3(0.55, 0.88, 1.0) * caustic * 0.14 * sm_vis * wmask * (1.0 - fres * 0.7);\n"
     "        vec3 H = normalize(sdir + V);\n"
     "        float glint = smoothstep(0.93, 0.985, max(dot(wn_v, H), 0.0));\n"
     "        float shimmer = smoothstep(0.62, 0.95, 0.5 + 0.5 * w1 * w2);\n"
@@ -4533,6 +4865,10 @@ static const char *light_fs_scene =
     "      float d = length(P - pt_pos[k].xyz);\n"
     "      float att = clamp(1.0 - d / pt_pos[k].w, 0.0, 1.0);\n"
     "      att = att * att;\n"
+    "      if (pbr_has_n > 0.5) {\n"
+    "        vec3 ld = normalize(pt_pos[k].xyz - P);\n"
+    "        att *= 0.40 + 0.60 * max(dot(pbr_Np, ld), 0.0);\n"
+    "      }\n"
     "      pt_acc += pt_col[k].rgb * (att * pt_col[k].a);\n"
     "    }\n"
     "    float pt_cap = (1.0 - smoothstep(0.55, 0.96, luma) * 0.78) * (m >= 0.5 ? 0.52 : 1.0);\n"
@@ -4575,9 +4911,23 @@ static const char *light_fs_scene =
     "        vec4 sc = texture2D(htex, qu);\n"
     "        if (texture2D(dtex, qu).r >= 0.9999 && (hud < 0.5 || sc.a < 0.05)) { sky_acc += sc.rgb; sky_n += 1.0; }\n"
     "      }\n"
-    "      vec3 fog_col = sky_n > 0.0 ? mix(sky_acc / sky_n, fog_col_u, 0.28) : fog_col_u;\n"
-    "      float fog_a = fog_t * fog_t * 0.45 * fog_str * (sky_n > 0.0 ? 1.0 : 0.42);\n"
+    "      vec3 fog_col = sky_p.x > 0.001 ? mix(sky_hor, fog_col_u, 0.25) : (sky_n > 0.0 ? mix(sky_acc / sky_n, fog_col_u, 0.28) : fog_col_u);\n"
+    "      float fog_a = fog_t * fog_t * 0.45 * fog_str * ((sky_n > 0.0 || sky_p.x > 0.001) ? 1.0 : 0.42);\n"
     "      shaded = mix(shaded, fog_col, fog_a);\n"
+    "    }\n"
+    "  }\n"
+    "  if (m < 0.5 && sky_p.x > 0.001 && dist_p > 14500.0 && pbr_has_n < 0.5) {\n"
+    "    vec3 rd_v = normalize(P);\n"
+    "    vec3 rd_w = normalize(rd_v.x * cam_r0 + rd_v.y * cam_r1 + rd_v.z * cam_r2);\n"
+    "    float uy_d = -rd_w.y;\n"
+    "    float dome_w = smoothstep(14500.0, 18500.0, dist_p) * smoothstep(-0.08, 0.06, uy_d);\n"
+    "    float sky_gate = smoothstep(0.015, 0.08, max(orig4.r, max(orig4.g, orig4.b)));\n"
+    "    if (sky_p.z > 0.5) {\n"
+    "      float moon_keep = smoothstep(0.45, 0.72, orig4.r) * smoothstep(0.40, 0.65, orig4.g);\n"
+    "      dome_w *= (1.0 - moon_keep);\n"
+    "    }\n"
+    "    if (dome_w * sky_gate > 0.01) {\n"
+    "      shaded = mix(shaded, eval_sky(rd_w), dome_w * sky_gate * sky_p.x);\n"
     "    }\n"
     "  }\n"
     "  if (hud > 0.5) {\n"
@@ -4588,8 +4938,11 @@ static const char *light_fs_scene =
     "  gl_FragColor = vec4(shaded, 1.0);\n"
     "  if (hud < 0.5) gl_FragDepth = max(dz - 30.0 / 65536.0, 0.0);\n"
     "}\n";
-static void light_forget(void) { g_light_smfb = g_light_cpyfb = 0; g_light_sm_res = 0; g_light_cpy_ok = g_light_ok = 0; }
+static void light_forget(void) { g_light_smfb = g_light_cpyfb = g_pbr_fb = 0; g_sky_tex = 0; g_sky_loaded_era = -1; g_sky_has_tex = 0; g_light_sm_res = g_pbr_w = g_pbr_h = 0; g_light_cpy_ok = g_light_ok = g_pbr_ok = 0; }
 static void light_free(void) {
+    if (g_sky_tex) { GLuint st = g_sky_tex; glDeleteTextures(1, &st); g_sky_tex = 0; }
+    if (g_pbr_fb && x_DeleteFramebuffers) x_DeleteFramebuffers(1, &g_pbr_fb);
+    if (g_pbr_ok) { GLuint pt[3] = { GLN_PBR_GBUF_BASE, GLN_PBR_GBUF_BASE + 1, GLN_PBR_GBUF_BASE + 2 }; glDeleteTextures(3, pt); }
     if (g_light_smfb && x_DeleteFramebuffers) x_DeleteFramebuffers(1, &g_light_smfb);
     if (g_light_cpyfb && x_DeleteFramebuffers) x_DeleteFramebuffers(1, &g_light_cpyfb);
     if (g_light_ok || g_light_cpy_ok) { GLuint t[2] = { GLN_LIGHT_BASE, GLN_LIGHT_BASE + 1 }; glDeleteTextures(2, t); }
@@ -4605,6 +4958,7 @@ static void light_setup(HGLRC rc, int w, int h) {
         g_light_sm_prog = toon_program(light_vs_shadow, light_fs_shadow, "iluminacao (shadow map)");
         g_light_scn_prog = toon_program(fx_vs, light_fs_scene, "iluminacao (cena)");
         g_light_win_prog = toon_program(light_vs_win, light_fs_win, "iluminacao (janelas Transilvania)");
+        g_pbr_prog = y_DrawBuffers ? toon_program(pbr_vs_gbuf, pbr_fs_gbuf, "pbr (g-buffer)") : 0;
         g_light_prog_rc = rc;
     }
     if (!g_light_sm_prog || !g_light_scn_prog) {
@@ -4643,6 +4997,40 @@ static void light_setup(HGLRC rc, int w, int h) {
     glBindTexture(GL_TEXTURE_2D, (GLuint)oldtex);
     x_BindFramebuffer(GL_FRAMEBUFFER_EXT, 0);
     if (bad) { light_free(); cfg.light_on = 0; logf_("iluminacao: desligada (FBO %dx%d recusado)", res, res); return; }
+    if (cfg.pbr_on && y_DrawBuffers && g_pbr_prog && g_pbr_idx.n > 0) {
+        GLint pold = 0; glGetIntegerv(GL_TEXTURE_BINDING_2D, &pold);
+        while (glGetError() != GL_NO_ERROR) {}
+        for (int i = 0; i < 2; i++) {
+            glBindTexture(GL_TEXTURE_2D, GLN_PBR_GBUF_BASE + (GLuint)i);
+            glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8_, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE_); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE_);
+        }
+        glBindTexture(GL_TEXTURE_2D, GLN_PBR_GBUF_BASE + 2);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_DEPTH_COMPONENT24_, w, h, 0, GL_DEPTH_COMPONENT, GL_UNSIGNED_INT, NULL);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE_); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE_);
+        x_GenFramebuffers(1, &g_pbr_fb);
+        x_BindFramebuffer(GL_FRAMEBUFFER_EXT, g_pbr_fb);
+        y_FramebufferTexture2D(GL_FRAMEBUFFER_EXT, GL_COLOR_ATTACHMENT0_EXT, GL_TEXTURE_2D, GLN_PBR_GBUF_BASE, 0);
+        y_FramebufferTexture2D(GL_FRAMEBUFFER_EXT, GL_COLOR_ATTACHMENT1_EXT_, GL_TEXTURE_2D, GLN_PBR_GBUF_BASE + 1, 0);
+        y_FramebufferTexture2D(GL_FRAMEBUFFER_EXT, GL_DEPTH_ATTACHMENT_EXT_, GL_TEXTURE_2D, GLN_PBR_GBUF_BASE + 2, 0);
+        GLenum pbufs[2] = { GL_COLOR_ATTACHMENT0_EXT, GL_COLOR_ATTACHMENT1_EXT_ };
+        y_DrawBuffers(2, pbufs);
+        GLenum pst = x_CheckFramebufferStatus ? x_CheckFramebufferStatus(GL_FRAMEBUFFER_EXT) : GL_FRAMEBUFFER_COMPLETE_EXT;
+        if (pst == GL_FRAMEBUFFER_COMPLETE_EXT && glGetError() == GL_NO_ERROR) {
+            g_pbr_ok = 1; g_pbr_w = w; g_pbr_h = h;
+            logf_("pbr: G-Buffer MRT %dx%d ativo (%d texturas indexadas)", w, h, g_pbr_idx.n);
+        } else {
+            if (g_pbr_fb && x_DeleteFramebuffers) x_DeleteFramebuffers(1, &g_pbr_fb);
+            GLuint pt[3] = { GLN_PBR_GBUF_BASE, GLN_PBR_GBUF_BASE + 1, GLN_PBR_GBUF_BASE + 2 };
+            glDeleteTextures(3, pt);
+            g_pbr_fb = 0; g_pbr_ok = 0;
+            logf_("pbr: G-Buffer recusado (%04x), fallback para iluminacao v0.24", pst);
+        }
+        glBindTexture(GL_TEXTURE_2D, (GLuint)pold);
+        x_BindFramebuffer(GL_FRAMEBUFFER_EXT, 0);
+    }
     logf_("iluminacao cartoon: shadow map %dx%d, sombras %d%%, emissivos %d%%, agua %d%%, ouro %d%%, neblina %d%%",
           g_light_sm_res, g_light_sm_res, cfg.light_shadows, cfg.light_emis, cfg.light_water, cfg.light_gold, cfg.light_fog);
 }
@@ -4655,8 +5043,13 @@ static void light_keys(void) {
     if (fg) GetWindowThreadProcessId(fg, &pid);
     if (pid != GetCurrentProcessId()) return;
     if (GetAsyncKeyState(VK_SHIFT) & 0x8000) {
-        g_light_dbg = (g_light_dbg + 1) % 4;
-        logf_("Shift+F7: visualizacao %s", g_light_dbg == 1 ? "fator de LUZ/SOMBRA" : g_light_dbg == 2 ? "SHADOW MAP" : g_light_dbg == 3 ? "NORMAIS" : "normal");
+        g_light_dbg = (g_light_dbg + 1) % 6;
+        logf_("Shift+F7: visualizacao %s",
+              g_light_dbg == 1 ? "fator de LUZ/SOMBRA" :
+              g_light_dbg == 2 ? "SHADOW MAP" :
+              g_light_dbg == 3 ? "NORMAIS" :
+              g_light_dbg == 4 ? "PBR NORMAL" :
+              g_light_dbg == 5 ? "PBR MATERIAL (R/M/AO)" : "normal");
     } else {
         g_light_off = !g_light_off;
         logf_("F7: iluminacao cartoon %s", g_light_off ? "DESLIGADA (comparacao)" : "LIGADA");
@@ -4758,6 +5151,78 @@ static void light_semi_floor_pass(int n, const WS_CAM *cam, float K, const LIGHT
     glMatrixMode(GL_PROJECTION); glLoadIdentity(); glMatrixMode(GL_MODELVIEW); glLoadIdentity();
     x_BindFramebuffer(GL_FRAMEBUFFER_EXT, g_fbo);
 }
+static void pbr_gbuf_pass(int n, const WS_CAM *cam, float K, const LIGHT_FRAME *lf, int scene) {
+    if (!g_pbr_ok || !cfg.pbr_on || !g_cena_on || !y_DrawBuffers || !cam || !cam->valid || !lf) return;
+    x_BindFramebuffer(GL_FRAMEBUFFER_EXT, g_pbr_fb);
+    glViewport(0, 0, g_pbr_w, g_pbr_h);
+    glDisable(GL_SCISSOR_TEST); glDisable(GL_BLEND); glDisable(GL_ALPHA_TEST); glDisable(GL_CULL_FACE);
+    glColorMask(1, 1, 1, 1); glDepthMask(GL_TRUE);
+    glDrawBuffer(GL_COLOR_ATTACHMENT0_EXT);
+    glClearColor(0.5f, 0.5f, 1.0f, 0.0f); glClearDepth(1.0);
+    glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+    glDrawBuffer(GL_COLOR_ATTACHMENT1_EXT_);
+    glClearColor(0.82f, 0.0f, 1.0f, 0.0f);
+    glClear(GL_COLOR_BUFFER_BIT);
+    GLenum pbufs[2] = { GL_COLOR_ATTACHMENT0_EXT, GL_COLOR_ATTACHMENT1_EXT_ };
+    y_DrawBuffers(2, pbufs);
+    glEnable(GL_DEPTH_TEST); glDepthFunc(GL_LEQUAL);
+    y_UseProgram(g_pbr_prog);
+    y_ActiveTexture(GL_TEXTURE0_ + 2); glBindTexture(GL_TEXTURE_2D, scene ? TOON_TEX_SCN : TOON_TEX_DEP);
+    y_ActiveTexture(GL_TEXTURE0_ + 1); glBindTexture(GL_TEXTURE_2D, 0);
+    y_ActiveTexture(GL_TEXTURE0_);     glBindTexture(GL_TEXTURE_2D, 0);
+    y_Uniform1i(y_GetUniformLocation(g_pbr_prog, "ntex"), 0);
+    y_Uniform1i(y_GetUniformLocation(g_pbr_prog, "rtex"), 1);
+    y_Uniform1i(y_GetUniformLocation(g_pbr_prog, "dtex"), 2);
+    y_Uniform2f(y_GetUniformLocation(g_pbr_prog, "inv_sz"), 1.0f / (float)g_pbr_w, 1.0f / (float)g_pbr_h);
+    y_Uniform3f(y_GetUniformLocation(g_pbr_prog, "sdir"), lf->sun_view[0], lf->sun_view[1], lf->sun_view[2]);
+    y_Uniform1f(y_GetUniformLocation(g_pbr_prog, "nstr"), cfg.pbr_norm_str / 100.0f);
+    GLint u_hn = y_GetUniformLocation(g_pbr_prog, "has_n"), u_hr = y_GetUniformLocation(g_pbr_prog, "has_r");
+    int vp = -2, orr = -2, inb = 0, cur_slot = -1;
+    g_replaying = 1;
+    for (int i = 0; i < n; i++) {
+        const TOON_TRI *t = &g_toon_tri[i];
+        if (t->semi == 1 || t->obj || t->tex >= 8192) continue;
+        unsigned short sp1 = g_pbr_by_name[t->tex];
+        if (!sp1) continue;
+        if (t->p[0][2] > -2.0f || t->p[1][2] > -2.0f || t->p[2][2] > -2.0f) continue;
+        int slot = (int)sp1 - 1;
+        if (slot != cur_slot) {
+            if (inb) { glEnd(); inb = 0; }
+            pbr_slot_ensure(slot);
+            const PBR_SLOT *ps = &g_pbr_slots[slot];
+            if (!ps->ntex && !ps->rtex) { cur_slot = -1; continue; }
+            y_ActiveTexture(GL_TEXTURE0_); glBindTexture(GL_TEXTURE_2D, ps->ntex);
+            y_ActiveTexture(GL_TEXTURE0_ + 1); glBindTexture(GL_TEXTURE_2D, ps->rtex);
+            y_ActiveTexture(GL_TEXTURE0_);
+            y_Uniform1f(u_hn, ps->ntex ? 1.0f : 0.0f);
+            y_Uniform1f(u_hr, ps->rtex ? 1.0f : 0.0f);
+            cur_slot = slot;
+        }
+        float v0[3], v1[3], v2[3], uv0[2], uv1[2], uv2[2], T[3], B[3], N[3], hand = 1.0f;
+        ws_unproject_view(t->p[0][0], t->p[0][1], t->p[0][2], K, cam->sx_eff, cam->sy_eff, cam->sz_eff, v0);
+        ws_unproject_view(t->p[1][0], t->p[1][1], t->p[1][2], K, cam->sx_eff, cam->sy_eff, cam->sz_eff, v1);
+        ws_unproject_view(t->p[2][0], t->p[2][1], t->p[2][2], K, cam->sx_eff, cam->sy_eff, cam->sz_eff, v2);
+        pbr_unproject_uv(t->tc[0], uv0); pbr_unproject_uv(t->tc[1], uv1); pbr_unproject_uv(t->tc[2], uv2);
+        if (!pbr_tri_tbn(v0, v1, v2, uv0, uv1, uv2, T, B, N, &hand)) continue;
+        if (t->vp != vp || t->ortho != orr) {
+            if (inb) { glEnd(); inb = 0; }
+            if (t->vp >= 0 && t->vp != vp) replay_cmd(&g_show.cmd[t->vp], NULL);
+            glMatrixMode(GL_PROJECTION); glLoadIdentity();
+            if (t->ortho >= 0) replay_cmd(&g_show.cmd[t->ortho], NULL);
+            glMatrixMode(GL_MODELVIEW); glLoadIdentity();
+            vp = t->vp; orr = t->ortho;
+        }
+        if (!inb) { glBegin(GL_TRIANGLES); inb = 1; }
+        glNormal3fv(N);
+        glColor4f(T[0] * 0.5f + 0.5f, T[1] * 0.5f + 0.5f, T[2] * 0.5f + 0.5f, hand > 0.0f ? 1.0f : 0.0f);
+        for (int k = 0; k < 3; k++) { glTexCoord4f(t->tc[k][0], t->tc[k][1], 0, t->tc[k][2]); glVertex3fv(t->p[k]); }
+    }
+    if (inb) glEnd();
+    g_replaying = 0;
+    glMatrixMode(GL_PROJECTION); glLoadIdentity(); glMatrixMode(GL_MODELVIEW); glLoadIdentity();
+    glDrawBuffer(GL_COLOR_ATTACHMENT0_EXT);
+    x_BindFramebuffer(GL_FRAMEBUFFER_EXT, g_fbo);
+}
 static void light_scene_pass(const GLint vr[4], const float vo[4], float zfar, int scene, const WS_CAM *cam, float K, const LIGHT_FRAME *lf, const LIGHT_PT *pts, int npt, const LIGHT_PROFILE *prof) {
     GLuint dst_fb = 0, src_tex = 0;
     if (g_fx_ok && g_fx_fb[FX_FULL] && g_fx_w[FX_FULL] == g_fbo_w && g_fx_h[FX_FULL] == g_fbo_h) {
@@ -4775,6 +5240,14 @@ static void light_scene_pass(const GLint vr[4], const float vo[4], float zfar, i
     glDepthMask(GL_FALSE); glDisable(GL_BLEND); glDisable(GL_SCISSOR_TEST);
     glColorMask(1, 1, 1, 0);
     y_UseProgram(g_light_scn_prog);
+    int pbr_act = g_pbr_ok && cfg.pbr_on && g_cena_on;
+    PBR_SKY_PAL spal;
+    pbr_sky_palette((int)g_cur_era, &spal);
+    if (cfg.pbr_sky_hd > 0 && spal.enabled) pbr_sky_ensure((int)g_cur_era);
+    float sky_str = (spal.enabled && cfg.pbr_sky_hd > 0) ? (cfg.pbr_sky_hd / 100.0f) : 0.0f;
+    y_ActiveTexture(GL_TEXTURE0_ + 7); glBindTexture(GL_TEXTURE_2D, (sky_str > 0.0f && g_sky_has_tex) ? g_sky_tex : 0);
+    y_ActiveTexture(GL_TEXTURE0_ + 6); glBindTexture(GL_TEXTURE_2D, pbr_act ? (GLN_PBR_GBUF_BASE + 1) : 0);
+    y_ActiveTexture(GL_TEXTURE0_ + 5); glBindTexture(GL_TEXTURE_2D, pbr_act ? GLN_PBR_GBUF_BASE : 0);
     y_ActiveTexture(GL_TEXTURE0_ + 4); glBindTexture(GL_TEXTURE_2D, GLN_LIGHT_BASE);
     y_ActiveTexture(GL_TEXTURE0_ + 3); glBindTexture(GL_TEXTURE_2D, TOON_TEX_SCN);
     y_ActiveTexture(GL_TEXTURE0_ + 2); glBindTexture(GL_TEXTURE_2D, TOON_TEX_COL);
@@ -4785,6 +5258,19 @@ static void light_scene_pass(const GLint vr[4], const float vo[4], float zfar, i
     y_Uniform1i(y_GetUniformLocation(g_light_scn_prog, "mtex"), 2);
     y_Uniform1i(y_GetUniformLocation(g_light_scn_prog, "stex"), 3);
     y_Uniform1i(y_GetUniformLocation(g_light_scn_prog, "smtex"), 4);
+    y_Uniform1i(y_GetUniformLocation(g_light_scn_prog, "pbr_ntex"), 5);
+    y_Uniform1i(y_GetUniformLocation(g_light_scn_prog, "pbr_mtex"), 6);
+    y_Uniform1i(y_GetUniformLocation(g_light_scn_prog, "sky_tex"), 7);
+    y_Uniform4f(y_GetUniformLocation(g_light_scn_prog, "sky_p"),
+                sky_str, (sky_str > 0.0f && g_sky_has_tex) ? 1.0f : 0.0f, spal.night ? 1.0f : 0.0f, spal.cloud_amt);
+    y_Uniform3f(y_GetUniformLocation(g_light_scn_prog, "sky_zen"), spal.zenith[0], spal.zenith[1], spal.zenith[2]);
+    y_Uniform3f(y_GetUniformLocation(g_light_scn_prog, "sky_hor"), spal.horizon[0], spal.horizon[1], spal.horizon[2]);
+    y_Uniform3f(y_GetUniformLocation(g_light_scn_prog, "sky_clit"), spal.cloud_lit[0], spal.cloud_lit[1], spal.cloud_lit[2]);
+    y_Uniform3f(y_GetUniformLocation(g_light_scn_prog, "sky_csh"), spal.cloud_sh[0], spal.cloud_sh[1], spal.cloud_sh[2]);
+    y_Uniform1f(y_GetUniformLocation(g_light_scn_prog, "pbr_ssr"), cfg.pbr_water_ssr / 100.0f);
+    y_Uniform4f(y_GetUniformLocation(g_light_scn_prog, "pbr_p"),
+                pbr_act ? 1.0f : 0.0f, cfg.pbr_norm_str / 100.0f,
+                cfg.pbr_rough_scale / 100.0f, cfg.pbr_ao_str / 100.0f);
     y_Uniform4f(y_GetUniformLocation(g_light_scn_prog, "box"), (GLfloat)vr[0] / g_toon_w, (GLfloat)vr[1] / g_toon_h,
                 (GLfloat)(vr[0] + vr[2]) / g_toon_w, (GLfloat)(vr[1] + vr[3]) / g_toon_h);
     y_Uniform4f(y_GetUniformLocation(g_light_scn_prog, "orr"), vo[0], vo[1], vo[2], vo[3]);
@@ -5007,10 +5493,11 @@ static void light_tr_emis_pass(int n, const GLint vr[4], int scene, const LIGHT_
     y_UseProgram(0);
     x_BindFramebuffer(GL_FRAMEBUFFER_EXT, g_fbo);
 }
-static void toon_forget(void) { g_toon_fb = g_toon_sfb = g_toon_aofb[0] = g_toon_aofb[1] = g_toon_bfb = 0; g_toon_ok = g_toon_scn_ok = g_toon_snap_ok = g_toon_ao_ok = g_toon_bnc_ok = 0; light_forget(); tr_emis_reset(0); }   // contexto novo: os objetos foram junto com o antigo
+static void toon_forget(void) { g_toon_fb = g_toon_sfb = g_toon_aofb[0] = g_toon_aofb[1] = g_toon_bfb = 0; g_toon_ok = g_toon_scn_ok = g_toon_snap_ok = g_toon_ao_ok = g_toon_bnc_ok = 0; light_forget(); tr_emis_reset(0); pbr_reset(0); }   // contexto novo: os objetos foram junto com o antigo
 static void toon_free(void) {
     light_free();
     tr_emis_reset(1);
+    pbr_reset(1);
     if (g_toon_fb && x_DeleteFramebuffers) x_DeleteFramebuffers(1, &g_toon_fb);
     if (g_toon_sfb && x_DeleteFramebuffers) x_DeleteFramebuffers(1, &g_toon_sfb);
     if (g_toon_ok) { GLuint t[3] = { TOON_TEX_COL, TOON_TEX_DEP, TOON_TEX_SCN }; glDeleteTextures(3, t); }
@@ -5266,8 +5753,11 @@ static void toon_frame_run(int interp) {
     int do_ao = toon_light_on() && g_toon_ao_ok && g_toon_view != 1 && g_toon_view != 2;
     int do_light_want = light_active() && g_light_ok && g_toon_view == 0;
     if (!do_ink && !do_ao && !do_light_want) return;
-    GLint fb = 0, tex0 = 0, tex1 = 0, tex2 = 0, tex3 = 0, tex4 = 0;
+    GLint fb = 0, tex0 = 0, tex1 = 0, tex2 = 0, tex3 = 0, tex4 = 0, tex5 = 0, tex6 = 0, tex7 = 0;
     glGetIntegerv(GL_FRAMEBUFFER_BINDING_EXT_, &fb); glGetIntegerv(GL_TEXTURE_BINDING_2D, &tex0);
+    y_ActiveTexture(GL_TEXTURE0_ + 7); glGetIntegerv(GL_TEXTURE_BINDING_2D, &tex7);
+    y_ActiveTexture(GL_TEXTURE0_ + 6); glGetIntegerv(GL_TEXTURE_BINDING_2D, &tex6);
+    y_ActiveTexture(GL_TEXTURE0_ + 5); glGetIntegerv(GL_TEXTURE_BINDING_2D, &tex5);
     y_ActiveTexture(GL_TEXTURE0_ + 4); glGetIntegerv(GL_TEXTURE_BINDING_2D, &tex4);
     y_ActiveTexture(GL_TEXTURE0_ + 1); glGetIntegerv(GL_TEXTURE_BINDING_2D, &tex1);
     y_ActiveTexture(GL_TEXTURE0_ + 2); glGetIntegerv(GL_TEXTURE_BINDING_2D, &tex2);
@@ -5349,6 +5839,7 @@ static void toon_frame_run(int interp) {
             if (gfog.enabled && prof.emis > 0) npt = light_collect_tr_windows(n, &lcam, lK, pts, npt, LIGHT_MAX_PTS);
             if (prof.shadows > 0 || g_light_dbg == 2) light_shadow_pass(n, &lcam, lK, &lf);
             light_semi_floor_pass(n, &lcam, lK, &lf);
+            pbr_gbuf_pass(n, &lcam, lK, &lf, scene && g_toon_scn_ok);
             light_scene_pass(vr[0], vo[0], zfar, scene && g_toon_scn_ok, &lcam, lK, &lf, pts, npt, &prof);
             light_tr_emis_pass(n, vr[0], scene && g_toon_scn_ok, &prof, &gfog);
         }
@@ -5381,6 +5872,9 @@ static void toon_frame_run(int interp) {
     fx_quad();
     }
     y_UseProgram(0);
+    y_ActiveTexture(GL_TEXTURE0_ + 7); glBindTexture(GL_TEXTURE_2D, (GLuint)tex7);
+    y_ActiveTexture(GL_TEXTURE0_ + 6); glBindTexture(GL_TEXTURE_2D, (GLuint)tex6);
+    y_ActiveTexture(GL_TEXTURE0_ + 5); glBindTexture(GL_TEXTURE_2D, (GLuint)tex5);
     y_ActiveTexture(GL_TEXTURE0_ + 4); glBindTexture(GL_TEXTURE_2D, (GLuint)tex4);
     y_ActiveTexture(GL_TEXTURE0_ + 3); glBindTexture(GL_TEXTURE_2D, (GLuint)tex3);
     y_ActiveTexture(GL_TEXTURE0_ + 2); glBindTexture(GL_TEXTURE_2D, (GLuint)tex2);
@@ -9841,6 +10335,12 @@ static void ov_pull_cfg(OV_VALUES *v) {
     v->val[OV_LIGHT_FOG]        = prof.fog;
     v->val[OV_LIGHT_FOG_START]  = prof.fog_start;
     v->val[OV_LIGHT_FOG_END]    = prof.fog_end;
+    v->val[OV_PBR_ON]           = cfg.pbr_on ? 1 : 0;
+    v->val[OV_PBR_NORM]         = cfg.pbr_norm_str;
+    v->val[OV_PBR_ROUGH]        = cfg.pbr_rough_scale;
+    v->val[OV_PBR_AO]           = cfg.pbr_ao_str;
+    v->val[OV_PBR_SKY]          = cfg.pbr_sky_hd;
+    v->val[OV_PBR_SSR]          = cfg.pbr_water_ssr;
 
     v->val[OV_FOV]              = cfg.fov;
     v->val[OV_TOON_OUTLINE]     = cfg.toon_outline ? 1 : 0;
@@ -9899,6 +10399,12 @@ static void ov_push_cfg(const OV_VALUES *v) {
     cfg.light_sm_radius  = v->val[OV_LIGHT_SM_RADIUS];
     cfg.light_scenery_sh = v->val[OV_LIGHT_SCENERY_SH] ? 1 : 0;
     cfg.light_hide_blob  = v->val[OV_LIGHT_HIDE_BLOB] ? 1 : 0;
+    cfg.pbr_on           = v->val[OV_PBR_ON] ? 1 : 0;
+    cfg.pbr_norm_str     = v->val[OV_PBR_NORM];
+    cfg.pbr_rough_scale  = v->val[OV_PBR_ROUGH];
+    cfg.pbr_ao_str       = v->val[OV_PBR_AO];
+    cfg.pbr_sky_hd       = v->val[OV_PBR_SKY];
+    cfg.pbr_water_ssr    = v->val[OV_PBR_SSR];
     if (cfg.light_preset != prev_preset && cfg.light_preset != LIGHT_PRESET_MANUAL) {
         LIGHT_PROFILE prof;
         light_resolve_profile(&prof);
@@ -10690,6 +11196,7 @@ static void init(HMODULE self) {
     install_analog_pad();
     hd_load_list();
     cena_load_index();
+    pbr_load_index();
     {   char d[PATH_BUF]; snprintf(d, sizeof d, "%s\\hd", g_dir); DWORD at = GetFileAttributesA(d);
         g_hud_dir = at != INVALID_FILE_ATTRIBUTES && (at & FILE_ATTRIBUTE_DIRECTORY);
         if (cfg.hud_hd && g_hud_dir) logf_("HUD HD: pasta hd encontrada (texturas do HUD exportadas para hd\\hud\\fonte)"); }

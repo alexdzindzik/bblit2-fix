@@ -81,11 +81,15 @@ In **v0.24**, **era-specific visual calibration** refines each world while stayi
 
 ![v0.24 Eras and HUD Showcase](docs/eras_v024.jpg)
 
-In **v0.21–0.24**, the **Live In-Game Overlay Menu** (**Select + Start** on a controller or **Insert / F1** on the keyboard) lets you tweak **51 lighting, visual, controller, and system options** in real time — including the **color-coded active Era badge** in the header, `Bloom Threshold`, live `Borderless` and `Monitor` switching (with dynamic FBO resize), and floating corner shortcut toasts (`F12`, `Ctrl+F12`, `F7`, `F6`) — and save straight to `bblit2fix.ini` (2560×1440):
+In **v0.25**, **PBR Evolution for scenery** adds relief (`_n.bmp`) and material (`_r.bmp`: roughness, metallic, and crevice AO) maps to `hd\cena` textures via the bundled **offline generator** (`tools/hd_pbr/`), plus a **painted HD skybox per Era** (with optional `hd\sky\<era>.bmp` override), hemisphere sky/ground IBL fill, and **water SSR reflections with caustics** — all keeping the classic cartoon art style intact (2560×1440):
+
+![v0.25 PBR Evolution, HD Skybox and Water SSR](docs/pbr_v025.jpg)
+
+In **v0.21–0.25**, the **Live In-Game Overlay Menu** (**Select + Start** on a controller or **Insert / F1** on the keyboard) lets you tweak **57 lighting, PBR, HD skybox, water SSR, visual, controller, and system options** in real time — including the **color-coded active Era badge** in the header, `Bloom Threshold`, live `Borderless` and `Monitor` switching (with dynamic FBO resize), and floating corner shortcut toasts (`F12`, `Ctrl+F12`, `F7`, `F6`) — and save straight to `bblit2fix.ini` (2560×1440):
 
 ![Live Overlay Menu v0.24](docs/overlay_menu.jpg)
 
-The 4 overlay tabs (`ILUMINACAO`, `VISUAL`, `CONTROLE`, and `SISTEMA` — expanded in **v0.22–0.24** with era lighting presets, active Era badge, PS1 blob shadow toggle, `Bloom Threshold`, corner FPS + 1% low counter, live FPS target switching, `Borderless` + `Monitor` selector, HUD shadow, double-sided models, Photo Mode, and corner confirmation toasts):
+The 4 overlay tabs (`ILUMINACAO`, `VISUAL`, `CONTROLE`, and `SISTEMA` — expanded in **v0.22–0.25** with era lighting presets, PBR Evolution / HD Skybox / Water SSR controls, active Era badge, PS1 blob shadow toggle, `Bloom Threshold`, corner FPS + 1% low counter, live FPS target switching, `Borderless` + `Monitor` selector, HUD shadow, double-sided models, Photo Mode, and corner confirmation toasts):
 
 ![Overlay Menu Tabs v0.24](docs/overlay_abas.jpg)
 
@@ -221,8 +225,11 @@ If you have more than one game disc in drives at the same time, the game uses th
 | `experimental_aob` | `[fix]` | 0 | 1 = try enabling the mod via byte signatures on unknown `bblit2.exe` versions (experimental) |
 | `emissive_lights` | `[lighting]` | 65 | Automatic dynamic 3D lights for torches, flames, portals and magic, up to 8 lights (0–100) |
 | `water_effects` / `gold_sheen` | `[lighting]` | 60 / 40 | Animated water sky reflections & sparkles (0–100) and soft gold sheen (0–100) |
+| `enabled` | `[pbr]` | 1 | PBR Evolution (v0.25): `_n.bmp`/`_r.bmp` maps in `hd\cena`, built via `tools/hd_pbr/gerar_pbr.py` |
+| `normal_strength` / `roughness_scale` / `ao_strength` | `[pbr]` | 75 / 100 / 55 | Relief strength (0–150%), roughness scale (50–200%), and crevice AO (0–100%) |
+| `skybox_hd` / `water_ssr` | `[pbr]` | 100 / 75 | Painted HD skybox per Era (optional `hd\sky\<era>.bmp`) and water SSR reflection (0–100%) |
 
-**Select (Back) + Start** (controller) or **Insert** / **F1** (keyboard) toggles the live overlay menu. **F6** toggles Photo Mode (hides HUD for screenshots). **F7** toggles modern cartoon lighting live in-game. **F12** saves a lossless screenshot at the monitor's resolution in `bin\capturas\`.
+**Select (Back) + Start** (controller) or **Insert** / **F1** (keyboard) toggles the live overlay menu (57 options). **F6** toggles Photo Mode (hides HUD for screenshots). **F7** toggles modern cartoon lighting live in-game. **F12** saves a lossless screenshot at the monitor's resolution in `bin\capturas\`.
 
 With `debug=1` in `[fix]`, a few keys help compare: **Shift+F7** cycles lighting debug views (light, shadow map and normals), **F9** cycles the object distance and LOD between the mod's and the original, **Shift+F9** cycles live FOV presets, **F10** toggles the native 360° analog stick, **Shift+F10** toggles the proportional right-stick camera, **F11** turns the image effects and the outline on and off, **F3** turns off the in-between frames (back to the game's 30), and **F8** fakes a controller being disconnected/connected.
 

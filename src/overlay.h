@@ -35,6 +35,12 @@ typedef enum {
     OV_LIGHT_FOG,
     OV_LIGHT_FOG_START,
     OV_LIGHT_FOG_END,
+    OV_PBR_ON,
+    OV_PBR_NORM,
+    OV_PBR_ROUGH,
+    OV_PBR_AO,
+    OV_PBR_SKY,
+    OV_PBR_SSR,
 
     /* Aba 1: VISUAL */
     OV_FOV,

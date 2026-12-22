@@ -1,0 +1,41 @@
+{
+  "presets": {
+    "stone": {
+      "normal_strength": 1.20,
+      "roughness_min": 0.80,
+      "roughness_max": 0.92,
+      "metallic": 0.0,
+      "ao_strength": 0.85
+    },
+    "wood": {
+      "normal_strength": 1.05,
+      "roughness_min": 0.72,
+      "roughness_max": 0.85,
+      "metallic": 0.0,
+      "ao_strength": 0.70
+    },
+    "gold": {
+      "normal_strength": 0.95,
+      "roughness_min": 0.26,
+      "roughness_max": 0.42,
+      "metallic": 0.85,
+      "ao_strength": 0.55
+    },
+    "foliage": {
+      "normal_strength": 0.30,
+      "roughness_min": 0.92,
+      "roughness_max": 0.98,
+      "metallic": 0.0,
+      "ao_strength": 0.12
+    },
+    "ice_water": {
+      "normal_strength": 0.32,
+      "roughness_min": 0.20,
+      "roughness_max": 0.34,
+      "metallic": 0.0,
+      "ao_strength": 0.20
+    }
+  },
+  "overrides": {},
+  "skip": []
+}

@@ -20,6 +20,10 @@
 #define GLN_OVERLAY_N    1u
 #define GLN_TR_EMIS_BASE 0x7B1B0150u   // 0.24: mapas emissivos das janelas/portas da Transilvania
 #define GLN_TR_EMIS_N    16u
+#define GLN_PBR_GBUF_BASE 0x7B1B0160u  // 0.25: G-Buffer PBR (norm, mat, depth, sky reservado)
+#define GLN_PBR_GBUF_N    4u
 #define GLN_SHADOW_BASE 0x7B1B0200u   // sombras do HUD (sh_make), uma por textura do HUD
 #define GLN_SHADOW_N    0x1000u
+#define GLN_PBR_TEX_BASE 0x7B1B2000u  // 0.25: pares de texturas PBR (_n.bmp e _r.bmp, ate 2048 pares)
+#define GLN_PBR_TEX_N    0x1000u
 #endif

@@ -1,5 +1,11 @@
 # Histórico de versões
 
+## 0.25.0
+- **Evolução PBR para o cenário (Projeto 1)**: texturas de `hd\cena` agora podem ter mapas de relevo (`_n.bmp`) e material (`_r.bmp`: rugosidade, metal e sombra de fendas), reagindo ao sol, às sombras 2048×2048 e às luzes de tochas e janelas sem perder o estilo cartoon nem o contorno dos personagens.
+- **Gerador offline incluso (`tools/hd_pbr/`)**: cria os mapas PBR localmente no PC do jogador a partir das próprias texturas HD, com ajustes automáticos para pedra, madeira, ouro, grama e gelo/água (nenhuma textura do jogo vai para o repositório).
+- **Céu HD pintado por Era e água com reflexo**: cada Era ao ar livre ganha um céu pintado com nuvens suaves (e céu noturno com lua e estrelas na Transilvânia), além de suporte opcional a imagens personalizadas em `hd\sky\`. A água passa a refletir o cenário próximo e o novo céu.
+- **Menu ao vivo ampliado para 57 opções**: novos controles de PBR, relevo, rugosidade, AO, céu HD e reflexo na água direto na aba `ILUMINACAO` (salvando no `bblit2fix.ini`).
+
 ## 0.24.1
 - **Versões desconhecidas do jogo ficam desligadas por padrão**: em qualquer `bblit2.exe` que não seja a edição brasileira ou a internacional conhecida, o mod volta a ficar desligado por padrão (só o proxy do controle continua ativo), como prometido no README. Quem quiser testar uma variante não catalogada pode ativar o modo experimental com `experimental_aob=1` em `[fix]` — que agora também exige mais âncoras confirmadas e o suporte básico de tela larga para ligar.
 - **Proteções extras contra travamentos no modo experimental**: se apenas parte dos recursos for reconhecida numa versão desconhecida do executável, o mod ignora com segurança o recurso ausente em vez de fechar o jogo.

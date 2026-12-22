@@ -21,6 +21,12 @@ static const OV_ITEM k_items[OV_ITEM_COUNT] = {
     { OV_TAB_LIGHT, OV_LIGHT_FOG,       "Neblina",            "lighting", "fog",              OV_SLIDER,    0,   100,    5,    35, "%" },
     { OV_TAB_LIGHT, OV_LIGHT_FOG_START, "Neblina Inicio",     "lighting", "fog_start",        OV_SLIDER,  500, 10000,  250,  2400, "" },
     { OV_TAB_LIGHT, OV_LIGHT_FOG_END,   "Neblina Fim",        "lighting", "fog_end",          OV_SLIDER, 4000, 30000, 1000, 16000, "" },
+    { OV_TAB_LIGHT, OV_PBR_ON,          "Evolucao PBR",       "pbr",      "enabled",          OV_TOGGLE,    0,     1,    1,     1, "" },
+    { OV_TAB_LIGHT, OV_PBR_NORM,        "Forca Normal PBR",   "pbr",      "normal_strength",  OV_SLIDER,    0,   150,    5,    75, "%" },
+    { OV_TAB_LIGHT, OV_PBR_ROUGH,       "Escala Rugosidade",  "pbr",      "roughness_scale",  OV_SLIDER,   50,   200,    5,   100, "%" },
+    { OV_TAB_LIGHT, OV_PBR_AO,          "AO de Textura PBR",  "pbr",      "ao_strength",      OV_SLIDER,    0,   100,    5,    55, "%" },
+    { OV_TAB_LIGHT, OV_PBR_SKY,         "Skybox HD por Era",  "pbr",      "skybox_hd",        OV_SLIDER,    0,   100,   10,   100, "%" },
+    { OV_TAB_LIGHT, OV_PBR_SSR,         "Reflexo Agua (SSR)", "pbr",      "water_ssr",        OV_SLIDER,    0,   100,    5,    75, "%" },
 
     /* Aba 1: VISUAL */
     { OV_TAB_VISUAL, OV_FOV,            "Campo de Visao (FOV)", "video",  "fov",              OV_SLIDER,   75,   140,    5,   100, "%" },
