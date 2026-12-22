@@ -140,11 +140,11 @@ Resumo em imagens das versões antigas: [`docs/comparacao_v010.png`](docs/compar
   - versão brasileira (janeiro de 2001): 880 640 bytes, SHA-256 `64427e4a7c24ffeb00a43aed00749d77b2a1b09525fa6fdc9bf9a452950dd5c3`
   - versão internacional, *Bugs Bunny & Taz: Time Busters* (6 idiomas, novembro de 2000): 880 640 bytes, SHA-256 `63483ea5205b8982e384e0b1863624cb8df4fce1601d0cd74393e5b69ecf78c1`
   
-  Com qualquer outro `bblit2.exe`, o mod fica desligado (só o proxy do DirectInput continua ativo). A linha `exe:` no começo do `bin\bblit2fix.log` diz qual versão foi reconhecida.
+  Com qualquer outro `bblit2.exe`, o mod fica desligado por padrão (só o proxy do DirectInput continua ativo). A linha `exe:` no começo do `bin\bblit2fix.log` diz qual versão foi reconhecida. Para testar uma variante não catalogada de forma experimental, defina `experimental_aob=1` em `[fix]`.
 - O CD (ou a ISO montada): o jogo lê as fases e as falas do disco.
 - Placa de vídeo com OpenGL. Antisserrilhado e efeitos pedem OpenGL 3.0 ou superior (qualquer placa ou vídeo integrado dos últimos ~12 anos); sem isso, o mod desliga só esses recursos. Testado: NVIDIA RTX 3080, driver 616.92.
 
-**Até a versão 0.15.1, o mod foi pensado para rodar em qualquer PC.** A partir da 0.16, as novidades podem exigir mais da máquina e usar recursos modernos da placa de vídeo. A referência passa a ser o PC de testes (RTX 3080). Em PC mais fraco, use a 0.15.1 (a 0.15 com correções).
+**Até a versão 0.15.1, o mod foi pensado para rodar em qualquer PC.** A partir da 0.16, as novidades podem exigir mais da máquina e usar recursos modernos da placa de vídeo. A referência passa a ser o PC de testes (RTX 3080). Em PC mais fraco, desligue primeiro o efeito mais pesado — a iluminação com sombras 2048×2048 (`[lighting] enabled=0` no ini ou tecla **F7** no jogo) — e, se precisar, também `outline=0`, `volume=0`, `rim=0` e `bounce_light=0` em `[toon]` e `supersampling=1` em `[video]` (ou use a 0.15.1).
 
 ## Instalação
 
@@ -243,6 +243,8 @@ As imagens do pacote foram feitas a partir da arte do próprio jogo, para uso co
 | `scenery_shadows` | `[lighting]` | 0 | 0 = só personagens, inimigos, itens e objetos projetam sombra; 1 = cenário também projeta |
 | `specular` | `[lighting]` | 30 | Brilho especular suave sob a luz do sol (0–100) |
 | `fog` / `fog_start` / `fog_end` | `[lighting]` | 35 / 2400 / 16000 | Neblina atmosférica adaptativa pela cor do céu (força 0–100, início e fim em unidades do mundo) |
+| `gothic_fog_start` / `gothic_fog_end` / `gothic_fog_density` | `[lighting]` | 0 / 0 / 0 | Ajuste manual da neblina gótica da Transilvânia (0 = automático; densidade 1–100) |
+| `experimental_aob` | `[fix]` | 0 | 1 = tenta ativar o mod por assinatura de bytes em versões desconhecidas do `bblit2.exe` (experimental) |
 | `emissive_lights` | `[lighting]` | 65 | Luzes dinâmicas automáticas para tochas, chamas, portais e magias, até 8 em 3D (0–100) |
 | `water_effects` / `gold_sheen` | `[lighting]` | 60 / 40 | Reflexos do céu e brilhos animados na água (0–100) e brilho suave no ouro (0–100) |
 

@@ -146,6 +146,7 @@ void ov_init(OV_STATE *st);
 const OV_ITEM *ov_all_items(int *count);
 int ov_tab_items(int tab, const OV_ITEM **out, int max_out);
 const char *ov_tab_name(int tab);
+// Restauracao global de padroes (mantida publica para os testes unitarios em tests/test_overlay.c).
 void ov_defaults_all(OV_VALUES *v);
 void ov_defaults_tab(int tab, OV_VALUES *v);
 void ov_clamp_values(OV_VALUES *v);
@@ -154,6 +155,7 @@ void ov_set_toast(OV_STATE *st, const char *msg, int ok, unsigned now_ms);
 int ov_blocks_game_input(const OV_STATE *st, unsigned now_ms);
 void ov_step(OV_STATE *st, OV_VALUES *v, const OV_INPUT *in, unsigned now_ms, OV_ACTIONS *act);
 
+// Consultas da tabela de presets de FPS (mantidas publicas para os testes unitarios em tests/test_overlay.c).
 int ov_fps_preset_count(void);
 int ov_fps_preset_at(int idx);
 int ov_fps_preset_nearest(int fps);
@@ -163,6 +165,7 @@ void ov_format_light_preset(int val, const char *era_name, char *buf, int cap);
 void ov_format_monitor_value(int val, int mon_count, char *buf, int cap);
 void ov_era_badge_color(int era, float rgb[3]);
 
+// Inicializador do medidor de FPS (mantido publico para os testes unitarios em tests/test_overlay.c).
 void ov_fps_init(OV_FPS_METER *m);
 void ov_fps_sample(OV_FPS_METER *m, float dt_ms, unsigned now_ms);
 

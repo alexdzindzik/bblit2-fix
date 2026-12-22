@@ -142,6 +142,7 @@ void light_shade_cartoon_tinted(const float c[3], const float n[3], const float 
     }
 }
 
+// Versao publica de referencia sem tint por era (mantida para os testes unitarios em tests/test_lighting.c).
 void light_shade_cartoon(const float c[3], const float n[3], const float v[3],
                          const float L[3], const float up[3], float volume, float rim, float out[3]) {
     light_shade_cartoon_tinted(c, n, v, L, up, volume, rim, NULL, NULL, out);

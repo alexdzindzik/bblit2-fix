@@ -17,7 +17,7 @@ The mod checks `bblit2.exe` when the game starts and only turns on for these two
 | International (6 languages, November 2000) | 880,640 bytes | `63483ea5205b8982e384e0b1863624cb8df4fce1601d0cd74393e5b69ecf78c1` |
 | Brazilian Portuguese (January 2001) | 880,640 bytes | `64427e4a7c24ffeb00a43aed00749d77b2a1b09525fa6fdc9bf9a452950dd5c3` |
 
-To check yours, open a command prompt in the game's `bin` folder and run `certutil -hashfile bblit2.exe SHA256`. Near the top of `bin\bblit2fix.log`, the `exe:` line also says whether the file was recognized. With any other `bblit2.exe`, the mod stays off (only the DirectInput proxy keeps working). If you have another release, please open an issue with the size and SHA-256 of your `bblit2.exe`.
+To check yours, open a command prompt in the game's `bin` folder and run `certutil -hashfile bblit2.exe SHA256`. Near the top of `bin\bblit2fix.log`, the `exe:` line also says whether the file was recognized. With any other `bblit2.exe`, the mod stays off by default (only the DirectInput proxy keeps working). To test an uncatalogued variant experimentally, set `experimental_aob=1` under `[fix]`. If you have another release, please open an issue with the size and SHA-256 of your `bblit2.exe`.
 
 The mod was written for the Brazilian release. The international `bblit2.exe` has almost the same code at different addresses, and the mod translates each address with a table made by `tools/versoes/mapa_enderecos.py`.
 
@@ -41,7 +41,7 @@ To uninstall, delete `dinput.dll` (and, if you like, `bblit2fix.ini` and `bblit2
 - The CD or its ISO.
 - A graphics card with OpenGL. Anti-aliasing and the image effects need OpenGL 3.0 or newer (any card or integrated graphics from the last ~12 years); without it, the mod turns off only those features. Tested on an NVIDIA RTX 3080.
 
-Since version 0.16, new features may ask more of the PC; the reference is the test PC (RTX 3080). On a weaker PC, turn off the heavier effects in the ini: `outline=0`, `volume=0`, `rim=0` and `bounce_light=0` in `[toon]`, and `supersampling=1` in `[video]`.
+Since version 0.16, new features may ask more of the PC; the reference is the test PC (RTX 3080). On a weaker PC, turn off the heaviest effect first — the 2048×2048 shadow lighting (`enabled=0` in `[lighting]`, or press **F7** in-game) — plus `outline=0`, `volume=0`, `rim=0` and `bounce_light=0` in `[toon]`, and `supersampling=1` in `[video]`.
 
 ## Video
 
@@ -217,6 +217,8 @@ If you have more than one game disc in drives at the same time, the game uses th
 | `scenery_shadows` | `[lighting]` | 0 | 0 = only characters, enemies, items and objects cast shadows; 1 = scenery casts shadows too |
 | `specular` | `[lighting]` | 30 | Soft sunlit specular sheen (0–100) |
 | `fog` / `fog_start` / `fog_end` | `[lighting]` | 35 / 2400 / 16000 | Sky-adaptive atmospheric fog (strength 0–100, start and end distances in world units) |
+| `gothic_fog_start` / `gothic_fog_end` / `gothic_fog_density` | `[lighting]` | 0 / 0 / 0 | Manual override for Transylvania's gothic fog (0 = automatic; density 1–100) |
+| `experimental_aob` | `[fix]` | 0 | 1 = try enabling the mod via byte signatures on unknown `bblit2.exe` versions (experimental) |
 | `emissive_lights` | `[lighting]` | 65 | Automatic dynamic 3D lights for torches, flames, portals and magic, up to 8 lights (0–100) |
 | `water_effects` / `gold_sheen` | `[lighting]` | 60 / 40 | Animated water sky reflections & sparkles (0–100) and soft gold sheen (0–100) |
 

@@ -23,7 +23,7 @@ int light_build_frame(const WS_CAM *cam, float sun_azim_deg, float sun_elev_deg,
 // Sombreamento estilizado estilo Wind Waker HD para personagens e objetos:
 // banda cartoon suave (frente quente do sol vs sombra fria azulada do céu) + rim light 3D nas bordas.
 // c: cor original RGB; n: normal unitária; v: direção ao observador; L: direção ao sol; up: cima do mundo.
-// volume e rim em [0, 1].
+// volume e rim em [0, 1]. Mantida publica como versao de referencia para testes unitarios (tests/test_lighting.c).
 void light_shade_cartoon(const float c[3], const float n[3], const float v[3],
                          const float L[3], const float up[3], float volume, float rim, float out[3]);
 

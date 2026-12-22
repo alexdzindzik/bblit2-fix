@@ -71,6 +71,7 @@ static const char *const k_tab_names[OV_TAB_COUNT] = {
 static const int k_fps_presets[] = { 0, 30, 60, 90, 120, 144, 165, 240 };
 enum { FPS_PRESET_N = (int)(sizeof k_fps_presets / sizeof *k_fps_presets) };
 
+// Consultas de presets de FPS mantidas publicas para os testes unitarios em tests/test_overlay.c.
 int ov_fps_preset_count(void) { return FPS_PRESET_N; }
 int ov_fps_preset_at(int idx) {
     if (idx < 0 || idx >= FPS_PRESET_N) return 0;
@@ -204,6 +205,7 @@ const char *ov_tab_name(int tab) {
     return k_tab_names[tab];
 }
 
+// Restaura todas as opcoes para o padrao (mantida publica para tests/test_overlay.c).
 void ov_defaults_all(OV_VALUES *v) {
     if (!v) return;
     for (int i = 0; i < OV_ITEM_COUNT; i++) v->val[i] = k_items[i].def_v;
@@ -461,6 +463,7 @@ void ov_step(OV_STATE *st, OV_VALUES *v, const OV_INPUT *in, unsigned now_ms, OV
     }
 }
 
+// Zera o medidor de FPS (mantida publica para tests/test_overlay.c).
 void ov_fps_init(OV_FPS_METER *m) {
     if (!m) return;
     memset(m, 0, sizeof *m);

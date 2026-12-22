@@ -2,6 +2,7 @@
 # Compila o proxy dinput.dll (i686, MinGW-w64) -> build/dinput.dll
 set -euo pipefail
 cd "$(dirname "$0")"
+export SOURCE_DATE_EPOCH=0
 mkdir -p build
 # testes das contas puras (gcc do Linux) antes da DLL
 gcc -std=c11 -O2 -Wall -Wextra -Wredundant-decls -o build/test_hud_math tests/test_hud_math.c src/hud_math.c -lm
@@ -73,8 +74,7 @@ build/test_lighting
 gcc -std=c11 -O2 -Wall -Wextra -Wredundant-decls -o build/test_overlay tests/test_overlay.c src/overlay.c
 build/test_overlay
 i686-w64-mingw32-gcc ${EXTRA_CFLAGS:-} -std=c11 -O2 -msse2 -mfpmath=sse -Wall -Wextra -Wredundant-decls -Wno-unused-parameter -Wno-cast-function-type -Wno-misleading-indentation \
-    -shared -static-libgcc -Wl,--enable-stdcall-fixup \
+    -shared -s -static-libgcc -Wl,--enable-stdcall-fixup -Wl,--no-insert-timestamp \
     -o build/dinput.dll src/bbfix.c src/hud_math.c src/pad_cursor.c src/pad_icons.c src/pad_analog.c src/view_ext.c src/cam_analog.c src/aob.c src/glyph_adv.c src/menu_center.c src/glrec.c src/pacer.c src/interp.c src/coloradj.c src/toon.c src/worldspace.c src/lighting.c src/overlay.c src/menu16.c src/menu_i18n.c src/fx.c src/vastate.c src/load16.c src/som16.c src/vid16.c src/ctl16.c src/gamelog.c src/logkeep.c src/cena.c src/diag.c src/nodepool.c src/matfix.c src/addrmap.c src/lang.c src/transicao.c src/dinput.def -lopengl32 -lgdi32 -luser32 -ladvapi32
-i686-w64-mingw32-strip build/dinput.dll
 cp dist/bblit2fix.ini build/
 ls -la build/
